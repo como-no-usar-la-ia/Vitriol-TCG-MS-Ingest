@@ -1,0 +1,178 @@
+"""CLI entry point for Ingest Service."""
+
+import asyncio
+import logging
+import signal
+import sys
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+import click
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from ingest_service.api.routes import router, health_router
+from ingest_service.config import get_settings
+from ingest_service.database import close_db, wait_for_db
+from ingest_service.nats import NatsServiceManager
+from ingest_service.nats.consumer import IngestCommandConsumer
+from ingest_service.nats.publisher import IngestOutboxRelay
+
+settings = get_settings()
+
+# Configure logging
+logging.basicConfig(
+    level=getattr(logging, settings.log_level),
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+# Lifespan management
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage application lifespan."""
+    # Startup
+    logger.info("Starting Ingest Service...")
+    await wait_for_db()
+    logger.info("Database ready")
+
+    yield
+
+    # Shutdown
+    logger.info("Shutting down Ingest Service...")
+    await close_db()
+    logger.info("Database connections closed")
+
+
+# FastAPI app
+app = FastAPI(
+    title="Ingest Service",
+    description="Card ingestion processing service for Multi-TCG",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routes
+app.include_router(router)
+app.include_router(health_router)
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint with detailed status."""
+    return {
+        "status": "healthy",
+        "service": "ingest-service",
+        "version": "0.1.0",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+# CLI
+@click.group()
+@click.version_option(version="0.1.0")
+def cli() -> None:
+    """Ingest Service CLI."""
+    pass
+
+
+@cli.command()
+@click.option("--host", default="0.0.0.0", help="Host to bind to")
+@click.option("--port", default=8003, help="Port to bind to")
+def serve(host: str, port: int) -> None:
+    """Start the HTTP API server."""
+
+    def signal_handler(sig, frame):
+        logger.info("Received shutdown signal")
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+
+    uvicorn.run(
+        "ingest_service.main:app",
+        host=host or settings.api_host,
+        port=port or settings.api_port,
+        workers=settings.api_workers,
+        log_level=settings.log_level.lower(),
+    )
+
+
+@cli.command()
+@click.option("--max-reconnect", default=None, type=int, help="Max reconnection attempts")
+def consumer(max_reconnect: int | None) -> None:
+    """Start NATS consumer for ingest commands."""
+
+    async def run_consumer() -> None:
+        """Run consumer with shutdown handling."""
+        manager = NatsServiceManager(max_reconnect_attempts=max_reconnect)
+
+        async def signal_handler():
+            logger.info("Received shutdown signal, stopping consumer...")
+            await manager.close()
+
+        loop = asyncio.get_event_loop()
+        loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(signal_handler()))
+        loop.add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(signal_handler()))
+
+        try:
+            async with manager:
+                consumer = IngestCommandConsumer(manager=manager)
+                await consumer.start()
+        except Exception as e:
+            logger.error(f"Consumer error: {e}")
+            sys.exit(1)
+
+    asyncio.run(run_consumer())
+
+
+@cli.command()
+@click.option("--max-reconnect", default=None, type=int, help="Max reconnection attempts")
+def outbox_relay(max_reconnect: int | None) -> None:
+    """Start outbox relay to publish pending events."""
+
+    async def run_relay() -> None:
+        """Run relay with shutdown handling."""
+        manager = NatsServiceManager(max_reconnect_attempts=max_reconnect)
+
+        async def signal_handler():
+            logger.info("Received shutdown signal, stopping relay...")
+            await manager.close()
+
+        loop = asyncio.get_event_loop()
+        loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(signal_handler()))
+        loop.add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(signal_handler()))
+
+        try:
+            async with manager:
+                relay = IngestOutboxRelay(manager=manager)
+                await relay.start()
+        except Exception as e:
+            logger.error(f"Relay error: {e}")
+            sys.exit(1)
+
+    asyncio.run(run_relay())
+
+
+@cli.command()
+def health() -> None:
+    """Check service health (__REDACTADO_PASSWORDS__ check)."""
+    click.echo("Ingest Service v0.1.0")
+    click.echo(f"Database: {settings.database_url}")
+    click.echo(f"NATS: {settings.nats_url}")
+    click.echo("Status: OK")
+
+
+if __name__ == "__main__":
+    cli()

@@ -166,6 +166,17 @@ class IngestionRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_batch_items(self, batch_id: uuid.UUID) -> list[IngestionItem]:
+        """Get all items for an ingestion batch (alias for get_items).
+
+        Args:
+            batch_id: Batch UUID
+
+        Returns:
+            List of IngestionItem instances
+        """
+        return await self.get_items(batch_id)
+
     async def get_batch_by_idempotency_key(
         self, idempotency_key: str
     ) -> Ingestion | None:

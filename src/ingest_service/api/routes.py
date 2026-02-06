@@ -4,20 +4,22 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Body, HTTPException, status
+from sqlalchemy import delete
 
-from ingest_service.api.dependencies import DBSession, CorrelationId, TenantId, UserId
+from ingest_service.api.dependencies import DBSession, CorrelationId, TenantId, UserId, IdempotencyKey
 from ingest_service.api.schemas import (
     HealthResponse,
     IngestRequest,
     IngestResponse,
     IngestStatusResponse,
     IngestItemListResponse,
+    IngestionItemStatus,
 )
 from ingest_service.config import get_settings
 from ingest_service.db.outbox import OutboxRepository
 from ingest_service.db.repository import IngestionRepository, IngestionItemInput
-from ingest_service.db.models import IngestionStatus
+from ingest_service.db.models import IngestionStatus, IngestionItem
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,7 @@ async def submit_ingestion(
     tenant_id: TenantId,
     user_id: UserId,
     correlation_id: CorrelationId,
+    idempotency_key_header: IdempotencyKey = None,
 ) -> IngestResponse:
     """Submit cards for ingestion.
 
@@ -44,14 +47,18 @@ async def submit_ingestion(
         tenant_id: Tenant UUID
         user_id: User ID
         correlation_id: Correlation ID for tracing
+        idempotency_key_header: Idempotency key from X-Idempotency-Key header
 
     Returns:
         IngestResponse with batch_id and status
     """
+    # Use header idempotency key if provided, otherwise use body
+    idempotency_key = idempotency_key_header or request.idempotency_key
+
     # Check for idempotency
-    if request.idempotency_key:
+    if idempotency_key:
         repo = IngestionRepository(session)
-        existing = await repo.get_batch_by_idempotency_key(request.idempotency_key)
+        existing = await repo.get_batch_by_idempotency_key(idempotency_key)
         if existing:
             # Return existing batch
             return IngestResponse(
@@ -86,7 +93,7 @@ async def submit_ingestion(
         source=request.source.value,
         items=items,
         correlation_id=correlation_id,
-        idempotency_key=request.idempotency_key,
+        idempotency_key=idempotency_key,
     )
 
     # Publish accepted event
@@ -102,7 +109,7 @@ async def submit_ingestion(
         tenant_id=str(tenant_id),
         user_id=user_id,
         correlation_id=correlation_id,
-        idempotency_key=request.idempotency_key or str(batch_id),
+        idempotency_key=idempotency_key or str(batch_id),
         batch_id=batch_id,
         source=IngestionSource(request.source.value),
         item_count=len(items),
@@ -140,7 +147,7 @@ async def get_ingestion_status(
         user_id: User ID
 
     Returns:
-        IngestStatusResponse with current status
+        IngestStatusResponse with current status and items
     """
     repo = IngestionRepository(session)
     batch = await repo.get_batch(batch_id)
@@ -158,6 +165,23 @@ async def get_ingestion_status(
             detail="Access denied to this batch",
         )
 
+    # Get items for this batch
+    items = await repo.get_batch_items(batch_id)
+
+    item_statuses = [
+        IngestionItemStatus(
+            id=item.id,
+            raw_text=item.raw_text,
+            quantity=item.quantity,
+            status=item.status,
+            catalog_item_id=item.catalog_item_id,
+            metadata=item.item_metadata,
+            created_at=item.created_at,
+            resolved_at=item.resolved_at,
+        )
+        for item in items
+    ]
+
     return IngestStatusResponse(
         batch_id=batch.id,
         status=batch.status,
@@ -169,6 +193,7 @@ async def get_ingestion_status(
         started_at=batch.started_at,
         completed_at=batch.completed_at,
         error_message=batch.error_message,
+        items=item_statuses,
     )
 
 
@@ -231,6 +256,195 @@ async def list_ingestions(
     ]
 
     return IngestItemListResponse(items=items, total=total, page=page, limit=limit)
+
+
+@router.get("/{batch_id}/items/{item_id}", response_model=IngestionItemStatus)
+async def get_ingestion_item(
+    batch_id: uuid.UUID,
+    item_id: uuid.UUID,
+    session: DBSession,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> IngestionItemStatus:
+    """Get details of a specific ingestion item.
+
+    Args:
+        batch_id: Batch UUID
+        item_id: Item UUID
+        session: Database session
+        tenant_id: Tenant UUID
+        user_id: User ID
+
+    Returns:
+        IngestionItemStatus with item details
+    """
+    repo = IngestionRepository(session)
+    batch = await repo.get_batch(batch_id)
+
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Batch {batch_id} not found",
+        )
+
+    # Verify ownership
+    if batch.tenant_id != tenant_id or batch.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this batch",
+        )
+
+    # Get all items for this batch
+    items = await repo.get_batch_items(batch_id)
+
+    # Find the specific item
+    for item in items:
+        if item.id == item_id:
+            return IngestionItemStatus(
+                id=item.id,
+                raw_text=item.raw_text,
+                quantity=item.quantity,
+                status=item.status,
+                catalog_item_id=item.catalog_item_id,
+                metadata=item.item_metadata,
+                created_at=item.created_at,
+                resolved_at=item.resolved_at,
+            )
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Item {item_id} not found in batch {batch_id}",
+    )
+
+
+@router.put("/{batch_id}/items/{item_id}", response_model=IngestionItemStatus)
+async def update_ingestion_item(
+    batch_id: uuid.UUID,
+    item_id: uuid.UUID,
+    session: DBSession,
+    tenant_id: TenantId,
+    user_id: UserId,
+    raw_text: str | None = Body(default=None, description="New raw text"),
+    quantity: int | None = Body(default=None, ge=1, le=1000, description="New quantity"),
+) -> IngestionItemStatus:
+    """Update an ingestion item.
+
+    Args:
+        batch_id: Batch UUID
+        item_id: Item UUID
+        raw_text: New raw text (optional)
+        quantity: New quantity (optional)
+        session: Database session
+        tenant_id: Tenant UUID
+        user_id: User ID
+
+    Returns:
+        Updated IngestionItemStatus
+    """
+    repo = IngestionRepository(session)
+    batch = await repo.get_batch(batch_id)
+
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Batch {batch_id} not found",
+        )
+
+    # Verify ownership
+    if batch.tenant_id != tenant_id or batch.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this batch",
+        )
+
+    # Only allow updates if batch is still pending
+    if batch.status != IngestionStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Can only update items in pending batches",
+        )
+
+    # Get all items for this batch
+    items = await repo.get_batch_items(batch_id)
+
+    # Find the specific item
+    for item in items:
+        if item.id == item_id:
+            # Update fields if provided
+            if raw_text is not None:
+                item.raw_text = raw_text
+            if quantity is not None:
+                item.quantity = quantity
+
+            await session.flush()
+
+            return IngestionItemStatus(
+                id=item.id,
+                raw_text=item.raw_text,
+                quantity=item.quantity,
+                status=item.status,
+                catalog_item_id=item.catalog_item_id,
+                metadata=item.item_metadata,
+                created_at=item.created_at,
+                resolved_at=item.resolved_at,
+            )
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Item {item_id} not found in batch {batch_id}",
+    )
+
+
+@router.delete("/{batch_id}/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ingestion_item(
+    batch_id: uuid.UUID,
+    item_id: uuid.UUID,
+    session: DBSession,
+    tenant_id: TenantId,
+    user_id: UserId,
+) -> None:
+    """Delete an ingestion item.
+
+    Args:
+        batch_id: Batch UUID
+        item_id: Item UUID
+        session: Database session
+        tenant_id: Tenant UUID
+        user_id: User ID
+    """
+    repo = IngestionRepository(session)
+    batch = await repo.get_batch(batch_id)
+
+    if batch is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Batch {batch_id} not found",
+        )
+
+    # Verify ownership
+    if batch.tenant_id != tenant_id or batch.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this batch",
+        )
+
+    # Only allow deletion if batch is still pending
+    if batch.status != IngestionStatus.PENDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Can only delete items from pending batches",
+        )
+
+    # Delete the item
+    from sqlalchemy import delete
+
+    await session.execute(
+        delete(IngestionItem).where(
+            IngestionItem.id == item_id,
+            IngestionItem.ingestion_id == batch_id,
+        )
+    )
+    await session.commit()
 
 
 @health_router.get("/health", response_model=HealthResponse)

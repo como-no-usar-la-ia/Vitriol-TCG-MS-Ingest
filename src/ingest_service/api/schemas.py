@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 class IngestionSource(StrEnum):
@@ -16,12 +16,37 @@ class IngestionSource(StrEnum):
     PASTE = "paste"
 
 
+class CardCondition(StrEnum):
+    """Card condition values."""
+
+    MINT = "mint"
+    NEAR_MINT = "near_mint"
+    EXCELLENT = "excellent"
+    GOOD = "good"
+    PLAYED = "played"
+    POOR = "poor"
+
+
 class IngestItemRequest(BaseModel):
     """Single item in ingest request."""
 
     raw_text: str = Field(..., min_length=1, description="Card name or OCR text")
     quantity: int = Field(1, ge=1, le=1000, description="Number of copies")
+    condition: str | None = Field(None, description="Card condition")
+    set_code: str | None = Field(None, min_length=1, max_length=20, description="Set code hint")
     metadata: dict | None = Field(None, description="Additional metadata")
+
+    @field_validator("condition")
+    @classmethod
+    def validate_condition(cls, v: str | None) -> str | None:
+        """Validate condition if provided."""
+        if v is not None:
+            valid_conditions = {c.value for c in CardCondition}
+            if v not in valid_conditions:
+                raise ValueError(
+                    f"Invalid condition: {v}. Must be one of: {', '.join(sorted(valid_conditions))}"
+                )
+        return v
 
 
 class IngestRequest(BaseModel):
@@ -55,6 +80,14 @@ class IngestResponse(BaseModel):
     item_count: int = Field(..., description="Number of items in batch")
     message: str = Field(..., description="Response message")
 
+    # For backward compatibility, expose item_count as items_submitted in JSON
+    @computed_field
+    @property
+    def items_submitted(self) -> int:
+        return self.item_count
+
+    model_config = {"populate_by_name": True}
+
 
 class IngestStatusResponse(BaseModel):
     """Response for ingestion status."""
@@ -69,6 +102,28 @@ class IngestStatusResponse(BaseModel):
     started_at: datetime | None = Field(None, description="When processing started")
     completed_at: datetime | None = Field(None, description="When processing completed")
     error_message: str | None = Field(None, description="Error message if failed")
+    items: list["IngestionItemStatus"] | None = Field(None, description="Items in this batch")
+
+    # For backward compatibility, expose batch_id as id in JSON
+    @computed_field
+    @property
+    def id(self) -> uuid.UUID:
+        return self.batch_id
+
+    model_config = {"populate_by_name": True}
+
+
+class IngestionItemStatus(BaseModel):
+    """Status of a single ingestion item."""
+
+    id: uuid.UUID = Field(..., description="Item ID")
+    raw_text: str = Field(..., description="Original input text")
+    quantity: int = Field(..., description="Number of copies")
+    status: str = Field(..., description="Item status")
+    catalog_item_id: uuid.UUID | None = Field(None, description="Resolved catalog item ID")
+    metadata: dict | None = Field(None, description="Item metadata")
+    created_at: datetime = Field(..., description="When item was created")
+    resolved_at: datetime | None = Field(None, description="When item was resolved")
 
 
 class IngestItemListResponse(BaseModel):

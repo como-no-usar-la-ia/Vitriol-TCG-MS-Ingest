@@ -25,6 +25,8 @@ dependencies = [
     "uvicorn[standard]>=0.24.0",
     "httpx>=0.25.0",
     "python-multipart",
+    "prometheus-client>=0.21.0",
+    "structlog>=24.1.0",
 ]
 
 [project.optional-dependencies]
@@ -49,6 +51,9 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+markers = [
+    "integration: marks tests as integration tests (deselect with '-m \"not integration\"')"
+]
 
 [tool.coverage.run]
 source = ["src"]

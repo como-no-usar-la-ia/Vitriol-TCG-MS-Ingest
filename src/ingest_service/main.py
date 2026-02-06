@@ -1,7 +1,6 @@
 """CLI entry point for Ingest Service."""
 
 import asyncio
-import logging
 import signal
 import sys
 from contextlib import asynccontextmanager
@@ -18,15 +17,24 @@ from ingest_service.database import close_db, wait_for_db
 from ingest_service.nats import NatsServiceManager
 from ingest_service.nats.consumer import IngestCommandConsumer
 from ingest_service.nats.publisher import IngestOutboxRelay
+from mtcg_common.logging import configure_logging, get_logger
+from mtcg_common.metrics import (
+    PrometheusASGIMiddleware,
+    init_metrics,
+    metrics_endpoint,
+)
 
 settings = get_settings()
 
-# Configure logging
-logging.basicConfig(
-    level=getattr(logging, settings.log_level),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+# Configure structured logging
+configure_logging(
+    service_name="ingest-service",
+    environment=settings.environment if hasattr(settings, "environment") else "development",
+    log_level=settings.log_level,
+    json_format=True,
 )
-logger = logging.getLogger(__name__)
+
+logger = get_logger(__name__)
 
 
 # Lifespan management
@@ -37,6 +45,13 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Ingest Service...")
     await wait_for_db()
     logger.info("Database ready")
+
+    # Initialize metrics
+    init_metrics(
+        service_name="ingest-service",
+        service_version="0.1.0",
+        environment=settings.environment if hasattr(settings, "environment") else "development",
+    )
 
     yield
 
@@ -53,6 +68,9 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# Prometheus metrics middleware (must be first)
+app.add_middleware(PrometheusASGIMiddleware, app_name="ingest-service")
 
 # CORS middleware
 app.add_middleware(
@@ -79,6 +97,12 @@ async def health_check():
     }
 
 
+@app.get("/metrics")
+async def metrics():
+    """Metrics endpoint for observability."""
+    return await metrics_endpoint()
+
+
 # CLI
 @click.group()
 @click.version_option(version="0.1.0")
@@ -99,6 +123,12 @@ def serve(host: str, port: int) -> None:
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
+
+    logger.info(
+        "Starting Ingest Service HTTP server",
+        host=host or settings.api_host,
+        port=port or settings.api_port,
+    )
 
     uvicorn.run(
         "ingest_service.main:app",
@@ -131,7 +161,7 @@ def consumer(max_reconnect: int | None) -> None:
                 consumer = IngestCommandConsumer(manager=manager)
                 await consumer.start()
         except Exception as e:
-            logger.error(f"Consumer error: {e}")
+            logger.error("Consumer error", error=str(e), exc_info=True)
             sys.exit(1)
 
     asyncio.run(run_consumer())
@@ -159,7 +189,7 @@ def outbox_relay(max_reconnect: int | None) -> None:
                 relay = IngestOutboxRelay(manager=manager)
                 await relay.start()
         except Exception as e:
-            logger.error(f"Relay error: {e}")
+            logger.error("Relay error", error=str(e), exc_info=True)
             sys.exit(1)
 
     asyncio.run(run_relay())

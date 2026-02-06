@@ -94,6 +94,7 @@ class Settings(BaseServiceSettings):
 
     # Logging
     log_format: Literal["json", "text"] = "json"
+    environment: str = "development"
 
     # Multi-tenancy
     default_tenant_id: str = "default"

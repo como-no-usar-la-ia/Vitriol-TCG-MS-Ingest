@@ -36,11 +36,11 @@ async def get_tenant_id(
     Raises:
         HTTPException: If tenant ID is missing or invalid
     """
-    settings = get_settings()
-
     if x_tenant_id is None:
-        # Use default tenant for development
-        return uuid.UUID(settings.default_tenant_id)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Missing X-Tenant-ID header",
+        )
 
     try:
         return uuid.UUID(x_tenant_id)
@@ -92,8 +92,25 @@ async def get_correlation_id(
     return x_correlation_id or uuid.uuid4().hex
 
 
+async def get_idempotency_key(
+    x_idempotency_key: Annotated[
+        str | None, Header(alias="X-Idempotency-Key", description="Idempotency Key")
+    ] = None,
+) -> str | None:
+    """Get idempotency key from headers.
+
+    Args:
+        x_idempotency_key: Idempotency key from header
+
+    Returns:
+        Idempotency key string or None
+    """
+    return x_idempotency_key
+
+
 # Type aliases for dependency injection
 DBSession = Annotated[AsyncSession, Depends(get_db_session)]
 TenantId = Annotated[uuid.UUID, Depends(get_tenant_id)]
 UserId = Annotated[str, Depends(get_user_id)]
 CorrelationId = Annotated[str, Depends(get_correlation_id)]
+IdempotencyKey = Annotated[str | None, Depends(get_idempotency_key)]

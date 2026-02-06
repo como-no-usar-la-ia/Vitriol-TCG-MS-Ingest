@@ -9,7 +9,13 @@ from typing import Any
 from sqlalchemy import and_, desc, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ingest_service.db.models import Ingestion, IngestionItem, IngestionStatus
+from ingest_service.db.models import (
+    Ingestion,
+    IngestionItem,
+    IngestionStatus,
+    IngestionItemStatus,
+    IngestionSource,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +43,24 @@ class IngestionStats:
 class IngestionRepository:
     """Repository for ingestion table operations."""
 
-    STATUS_PENDING = IngestionStatus.PENDING.value
-    STATUS_PROCESSING = IngestionStatus.PROCESSING.value
-    STATUS_COMPLETED = IngestionStatus.COMPLETED.value
-    STATUS_FAILED = IngestionStatus.FAILED.value
+    STATUS_PENDING = IngestionStatus.PENDING
+    STATUS_PROCESSING = IngestionStatus.PROCESSING
+    STATUS_COMPLETED = IngestionStatus.COMPLETED
+    STATUS_FAILED = IngestionStatus.FAILED
+
+    ITEM_STATUS_PENDING = IngestionItemStatus.PENDING
+    ITEM_STATUS_RESOLVED = IngestionItemStatus.RESOLVED
+    ITEM_STATUS_UNRESOLVED = IngestionItemStatus.UNRESOLVED
+    ITEM_STATUS_FAILED = IngestionItemStatus.FAILED
+
+    # Source enum mapping
+    SOURCE_MAP = {
+        "scan": IngestionSource.SCAN,
+        "csv": IngestionSource.CSV,
+        "import": IngestionSource.IMPORT,
+        "paste": IngestionSource.PASTE,
+        "api": IngestionSource.API,
+    }
 
     def __init__(self, session: AsyncSession) -> None:
         """Initialize repository.
@@ -121,6 +141,7 @@ class IngestionRepository:
                 raw_text=item.raw_text,
                 quantity=item.quantity,
                 item_metadata=item.metadata or {},
+                status=self.ITEM_STATUS_PENDING,
             )
             self._session.add(ingestion_item)
 

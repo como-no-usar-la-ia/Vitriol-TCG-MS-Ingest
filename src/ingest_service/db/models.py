@@ -4,7 +4,7 @@ import datetime
 import uuid
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Integer, String, Text, func, text, UniqueConstraint
+from sqlalchemy import DateTime, Enum, Integer, String, Text, func, text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -22,6 +22,16 @@ class IngestionStatus(StrEnum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+
+
+class IngestionSource(StrEnum):
+    """Ingestion source enum."""
+
+    SCAN = "scan"
+    CSV = "csv"
+    IMPORT = "import"
+    PASTE = "paste"
+    API = "api"
 
 
 class IngestionItemStatus(StrEnum):

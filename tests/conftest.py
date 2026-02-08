@@ -1,6 +1,7 @@
 """Pytest configuration and fixtures for Ingest Service tests."""
 
 import asyncio
+import os
 import uuid
 from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
@@ -22,7 +23,11 @@ from ingest_service.db.models import Base, Ingestion, IngestionItem
 
 
 # Test database URL
-TEST_DATABASE_URL = "postgresql+asyncpg://__REDACTADO_URL_CON_CREDENCIAL_DE_MICROSERVICES_SEAR__@localhost:5432/mtcg_test"
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://__REDACTADO_URL_CON_CREDENCIAL_DE_MICROSERVICES_SEAR__@localhost:5432/mtcg_test"
+)
+TEST_NATS_URL = os.environ.get("TEST_NATS_URL", "__REDACTADO_NATS_USER_PASS__//localhost:4222")
 
 
 @pytest.fixture(scope="session")
@@ -38,7 +43,7 @@ def test_settings() -> Settings:
     """Get test settings."""
     return Settings(
         database_url=TEST_DATABASE_URL,
-        nats_url="__REDACTADO_NATS_USER_PASS__//localhost:4222",
+        nats_url=TEST_NATS_URL,
         nats_client_id="test-ingest-service",
         api_host="127.0.0.1",
         api_port=8003,
@@ -227,6 +232,9 @@ def mock_settings(test_settings: Settings) -> Mock:
     mock.consumer_timeout_ms = 100
     mock.max_items_per_batch = 100
     mock.default_tenant_id = test_settings.default_tenant_id
+    mock.api_max_page_size = 100  # Default page size limit
+    mock.outbox_max_retry_count = 5  # Default retry count
+    mock.nats_reconnect_wait_seconds = 2  # NATS reconnect delay
     return mock
 
 
@@ -267,7 +275,7 @@ async def verify_nats():
     """Verify NATS is running before starting integration tests."""
     try:
         nc = NATSClient()
-        await nc.connect(servers=["__REDACTADO_NATS_USER_PASS__//localhost:4222"], connect_timeout=2)
+        await nc.connect(servers=[TEST_NATS_URL], connect_timeout=2)
         await nc.close()
     except Exception as e:
         pytest.skip(f"NATS not available: {e}")

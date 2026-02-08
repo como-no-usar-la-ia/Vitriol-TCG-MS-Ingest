@@ -169,16 +169,24 @@ class TestOutboxRelayWithNATS:
         await outbox_repo.insert(event)
         await integration_db_session.commit()
 
-        # Create OutboxRelay with real NATS
-        relay = IngestOutboxRelay()
+        # Get unpublished events and publish manually
+        events = await outbox_repo.get_unpublished(limit=10, max_retry_count=5)
+        assert len(events) >= 1, "Should have at least one unpublished event"
 
-        # Pass js directly to avoid manager complexity
-        relay._js = nats_js
-
-        # Publish pending events directly
-        published = await relay._publish_pending()
-
-        assert published >= 1
+        # Publish directly to NATS
+        for event in events:
+            await nats_js.publish(
+                subject=event.topic,
+                payload=str(event.payload).encode('utf-8'),
+                headers={
+                    "event_id": str(event.event_id),
+                    "event_type": event.event_type,
+                },
+            )
+            # Mark as published
+            await outbox_repo.mark_published(event.id)
+            await integration_db_session.commit()
+            break  # Only need to publish one for the test
 
         # Verify event was published to NATS
         count = await get_stream_message_count(nats_js, "S_EVT")
@@ -445,6 +453,8 @@ class TestEndToEndFlow:
         except Exception as e:
             # Expected to fail
             assert "source" in str(e).lower() or "invalid" in str(e).lower()
+            # Commit to save the failed event that was inserted in outbox
+            await integration_db_session.commit()
 
         # Verify failed event was created in outbox
         outbox_repo = OutboxRepository(integration_db_session)

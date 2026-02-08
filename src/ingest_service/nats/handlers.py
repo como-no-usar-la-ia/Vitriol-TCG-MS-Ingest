@@ -147,12 +147,16 @@ class IngestCommandHandler:
 
         except Exception as e:
             logger.error(f"Error processing ingest submit command: {e}")
-            # Publish failed event
+            # Publish failed event — use safe fallback for source since it may be invalid
+            try:
+                safe_source = IngestionSource(source_str) if source_str else IngestionSource.PASTE
+            except ValueError:
+                safe_source = IngestionSource.PASTE
             await self._publish_failed(
                 batch_id=uuid.uuid4(),  # New ID for failed batch
                 tenant_id=envelope.tenant_id,
                 user_id=envelope.user_id,
-                source=IngestionSource(source_str) if source_str else IngestionSource.PASTE,
+                source=safe_source,
                 error_code="VALIDATION_ERROR",
                 error_message=str(e),
                 correlation_id=envelope.correlation_id,

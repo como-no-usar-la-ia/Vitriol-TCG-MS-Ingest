@@ -182,13 +182,18 @@ async def get_ingestion_status(
         for item in items
     ]
 
+    # Calculate actual stats from items (more reliable than stored counters)
+    resolved_count = sum(1 for item in items if item.status in ["resolved", "resolved"])
+    failed_count = sum(1 for item in items if item.status in ["failed", "unresolved"])
+    total_count = len(items)
+
     return IngestStatusResponse(
         batch_id=batch.id,
         status=batch.status,
         source=batch.source,
-        total_items=batch.total_items,
-        resolved_items=batch.resolved_items,
-        failed_items=batch.failed_items,
+        total_items=total_count,  # Use actual count from items
+        resolved_items=resolved_count,  # Calculate dynamically
+        failed_items=failed_count,  # Calculate dynamically
         created_at=batch.created_at,
         started_at=batch.started_at,
         completed_at=batch.completed_at,
@@ -219,8 +224,9 @@ async def list_ingestions(
     Returns:
         IngestItemListResponse with batches
     """
-    if limit > 100:
-        limit = 100
+    settings = get_settings()
+    if limit > settings.api_max_page_size:
+        limit = settings.api_max_page_size
 
     repo = IngestionRepository(session)
     offset = (page - 1) * limit

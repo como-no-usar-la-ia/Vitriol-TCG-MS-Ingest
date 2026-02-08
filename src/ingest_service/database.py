@@ -21,8 +21,8 @@ def create_engine() -> AsyncEngine:
         settings.database_url,
         echo=settings.log_level == "DEBUG",
         pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
         # Explicitly use asyncpg pool to avoid psycopg2 conflict
         connect_args={
             "server_settings": {"jit": "off"},
@@ -87,9 +87,20 @@ async def close_db() -> None:
         _session_factory = None
 
 
-async def wait_for_db(timeout: float = 30.0, interval: float = 0.5) -> None:
-    """Wait for database to be ready."""
+async def wait_for_db(timeout: float | None = None, interval: float | None = None) -> None:
+    """Wait for database to be ready.
+
+    Args:
+        timeout: Maximum wait time in seconds (defaults to DB_WAIT_TIMEOUT from config)
+        interval: Retry interval in seconds (defaults to DB_WAIT_INTERVAL from config)
+    """
     from sqlalchemy import text
+
+    settings = get_settings()
+    if timeout is None:
+        timeout = settings.db_wait_timeout
+    if interval is None:
+        interval = settings.db_wait_interval
 
     engine = get_engine()
     start_time = asyncio.get_event_loop().time()

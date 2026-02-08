@@ -174,23 +174,30 @@ def outbox_relay(max_reconnect: int | None) -> None:
 
     async def run_relay() -> None:
         """Run relay with shutdown handling."""
-        manager = NatsServiceManager(max_reconnect_attempts=max_reconnect)
+        from ingest_service.nats import get_nats_service, close_nats_service
+        from ingest_service.nats.publisher import IngestOutboxRelay
 
-        async def signal_handler():
-            logger.info("Received shutdown signal, stopping relay...")
-            await manager.close()
+        # Initialize NATS
+        nats_service = await get_nats_service()
 
-        loop = asyncio.get_event_loop()
-        loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(signal_handler()))
-        loop.add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(signal_handler()))
+        # Create and start relay
+        relay = IngestOutboxRelay(
+            js=nats_service.jetstream,
+        )
+
+        def signal_handler(sig, frame):
+            logger.info("Received shutdown signal")
+            sys.exit(0)
+
+        signal.signal(signal.SIGINT, signal_handler)
+        signal.signal(signal.SIGTERM, signal_handler)
 
         try:
-            async with manager:
-                relay = IngestOutboxRelay(manager=manager)
-                await relay.start()
-        except Exception as e:
-            logger.error("Relay error", error=str(e), exc_info=True)
-            sys.exit(1)
+            await relay.start()
+        except KeyboardInterrupt:
+            logger.info("Received interrupt, shutting down...")
+            await relay.stop()
+            await close_nats_service()
 
     asyncio.run(run_relay())
 

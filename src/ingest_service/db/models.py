@@ -2,9 +2,9 @@
 
 import datetime
 import uuid
-from enum import StrEnum
+from enum import IntEnum
 
-from sqlalchemy import DateTime, Enum, Integer, String, Text, func, text, UniqueConstraint
+from sqlalchemy import DateTime, Integer, String, Text, func, text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -15,32 +15,83 @@ class Base(DeclarativeBase):
     pass
 
 
-class IngestionStatus(StrEnum):
-    """Ingestion batch status enum."""
+class IngestionStatus(IntEnum):
+    """Ingestion batch status enum - integer values for DB normalization."""
 
-    PENDING = "pending"
-    PROCESSING = "processing"
-    COMPLETED = "completed"
-    FAILED = "failed"
-
-
-class IngestionSource(StrEnum):
-    """Ingestion source enum."""
-
-    SCAN = "scan"
-    CSV = "csv"
-    IMPORT = "import"
-    PASTE = "paste"
-    API = "api"
+    PENDING = 0
+    PROCESSING = 1
+    COMPLETED = 2
+    FAILED = 3
 
 
-class IngestionItemStatus(StrEnum):
-    """Ingestion item status enum."""
+class IngestionSource(IntEnum):
+    """Ingestion source enum - integer values for DB normalization."""
 
-    PENDING = "pending"
-    RESOLVED = "resolved"
-    UNRESOLVED = "unresolved"
-    FAILED = "failed"
+    SCAN = 0
+    CSV = 1
+    IMPORT = 2
+    PASTE = 3
+    API = 4
+
+
+class IngestionItemStatus(IntEnum):
+    """Ingestion item status enum - integer values for DB normalization."""
+
+    PENDING = 0
+    RESOLVED = 1
+    UNRESOLVED = 2
+    FAILED = 3
+
+
+# String conversion helpers
+_INGESTION_STATUS_STR_TO_INT = {
+    "pending": 0,
+    "processing": 1,
+    "completed": 2,
+    "failed": 3,
+}
+_INGESTION_STATUS_INT_TO_STR = {v: k for k, v in _INGESTION_STATUS_STR_TO_INT.items()}
+
+_INGESTION_SOURCE_STR_TO_INT = {
+    "scan": 0,
+    "csv": 1,
+    "import": 2,
+    "paste": 3,
+    "api": 4,
+}
+_INGESTION_SOURCE_INT_TO_STR = {v: k for k, v in _INGESTION_SOURCE_STR_TO_INT.items()}
+
+_INGESTION_ITEM_STATUS_STR_TO_INT = {
+    "pending": 0,
+    "resolved": 1,
+    "unresolved": 2,
+    "failed": 3,
+}
+_INGESTION_ITEM_STATUS_INT_TO_STR = {v: k for k, v in _INGESTION_ITEM_STATUS_STR_TO_INT.items()}
+
+
+def ingestion_status_from_string(value: str) -> int:
+    return _INGESTION_STATUS_STR_TO_INT.get(value.lower(), 0)
+
+
+def ingestion_status_to_string(value: int) -> str:
+    return _INGESTION_STATUS_INT_TO_STR.get(value, "pending")
+
+
+def ingestion_source_from_string(value: str) -> int:
+    return _INGESTION_SOURCE_STR_TO_INT.get(value.lower(), 2)
+
+
+def ingestion_source_to_string(value: int) -> str:
+    return _INGESTION_SOURCE_INT_TO_STR.get(value, "import")
+
+
+def ingestion_item_status_from_string(value: str) -> int:
+    return _INGESTION_ITEM_STATUS_STR_TO_INT.get(value.lower(), 0)
+
+
+def ingestion_item_status_to_string(value: int) -> str:
+    return _INGESTION_ITEM_STATUS_INT_TO_STR.get(value, "pending")
 
 
 class Ingestion(Base):
@@ -72,10 +123,13 @@ class Ingestion(Base):
         nullable=True,
     )
 
-    # Source information
-    source: Mapped[str] = mapped_column(
-        String(20),
+    # Source information (Integer enum for DB normalization)
+    # Uses source_enum column (smallint), source VARCHAR is deprecated
+    source: Mapped[int] = mapped_column(
+        "source_enum",
+        Integer,
         nullable=False,
+        default=IngestionSource.IMPORT.value,
     )
 
     # Raw data
@@ -88,9 +142,11 @@ class Ingestion(Base):
         nullable=True,
     )
 
-    # Processing status
-    status: Mapped[str] = mapped_column(
-        String(20),
+    # Processing status (Integer enum for DB normalization)
+    # Uses status_enum column (smallint), status VARCHAR is deprecated
+    status: Mapped[int] = mapped_column(
+        "status_enum",
+        Integer,
         nullable=False,
         default=IngestionStatus.PENDING.value,
     )
@@ -197,9 +253,11 @@ class IngestionItem(Base):
         default={},
     )
 
-    # Resolution result
-    status: Mapped[str] = mapped_column(
-        String(20),
+    # Resolution result (Integer enum for DB normalization)
+    # Uses status_enum column (smallint), status VARCHAR is deprecated
+    status: Mapped[int] = mapped_column(
+        "status_enum",
+        Integer,
         nullable=False,
         default=IngestionItemStatus.PENDING.value,
     )

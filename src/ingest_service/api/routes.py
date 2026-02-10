@@ -14,12 +14,20 @@ from ingest_service.api.schemas import (
     IngestResponse,
     IngestStatusResponse,
     IngestItemListResponse,
-    IngestionItemStatus,
+    IngestionItemStatus as IngestionItemStatusSchema,
 )
 from ingest_service.config import get_settings
 from ingest_service.db.outbox import OutboxRepository
 from ingest_service.db.repository import IngestionRepository, IngestionItemInput
-from ingest_service.db.models import IngestionStatus, IngestionItem
+from ingest_service.db.models import (
+    IngestionItemStatus,
+    IngestionStatus,
+    IngestionSource,
+    IngestionItem,
+    ingestion_item_status_to_string,
+    ingestion_source_to_string,
+    ingestion_status_to_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +71,7 @@ async def submit_ingestion(
             # Return existing batch
             return IngestResponse(
                 batch_id=existing.id,
-                status=existing.status,
+                status=ingestion_status_to_string(existing.status),
                 item_count=existing.total_items,
                 message="Existing batch returned (idempotent request)",
             )
@@ -125,7 +133,7 @@ async def submit_ingestion(
 
     return IngestResponse(
         batch_id=batch_id,
-        status=IngestionStatus.PENDING.value,
+        status=ingestion_status_to_string(IngestionStatus.PENDING.value),
         item_count=len(items),
         message="Ingestion batch accepted for processing",
     )
@@ -169,11 +177,11 @@ async def get_ingestion_status(
     items = await repo.get_batch_items(batch_id)
 
     item_statuses = [
-        IngestionItemStatus(
+        IngestionItemStatusSchema(
             id=item.id,
             raw_text=item.raw_text,
             quantity=item.quantity,
-            status=item.status,
+            status=IngestionItemStatusInt.to_string(item.status),
             catalog_item_id=item.catalog_item_id,
             metadata=item.item_metadata,
             created_at=item.created_at,
@@ -183,14 +191,15 @@ async def get_ingestion_status(
     ]
 
     # Calculate actual stats from items (more reliable than stored counters)
-    resolved_count = sum(1 for item in items if item.status in ["resolved", "resolved"])
-    failed_count = sum(1 for item in items if item.status in ["failed", "unresolved"])
+    # status_enum values: 0=pending, 1=resolved, 2=unresolved, 3=failed
+    resolved_count = sum(1 for item in items if item.status == 1)  # RESOLVED
+    failed_count = sum(1 for item in items if item.status in [2, 3])  # UNRESOLVED or FAILED
     total_count = len(items)
 
     return IngestStatusResponse(
         batch_id=batch.id,
-        status=batch.status,
-        source=batch.source,
+        status=ingestion_status_to_string(batch.status),
+        source=ingestion_source_to_string(batch.source),
         total_items=total_count,  # Use actual count from items
         resolved_items=resolved_count,  # Calculate dynamically
         failed_items=failed_count,  # Calculate dynamically

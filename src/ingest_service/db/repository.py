@@ -16,6 +16,14 @@ from ingest_service.db.models import (
     IngestionItemStatus,
     IngestionSource,
 )
+from ingest_service.db.models import (
+    ingestion_item_status_from_string,
+    ingestion_item_status_to_string,
+    ingestion_source_from_string,
+    ingestion_source_to_string,
+    ingestion_status_from_string,
+    ingestion_status_to_string,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +128,7 @@ class IngestionRepository:
             tenant_id=tenant_id,
             user_id=user_id,
             game_id=game_id,
-            source=source,
+            source=ingestion_source_from_string(source),
             raw_payload=raw_payload,
             image_ref=image_ref,
             status=self.STATUS_PENDING,

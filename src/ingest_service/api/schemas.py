@@ -14,6 +14,7 @@ class IngestionSource(StrEnum):
     CSV = "csv"
     IMPORT = "import"
     PASTE = "paste"
+    API = "api"
 
 
 class CardCondition(StrEnum):

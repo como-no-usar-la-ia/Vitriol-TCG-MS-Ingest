@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from sqlalchemy import select
 
 from ingest_service.nats.handlers import IngestCommandHandler, CONSUMER_NAME
-from ingest_service.db.models import IngestionStatus
+from ingest_service.db.models import IngestionStatus, IngestionSource
 
 
 class TestIngestCommandHandler:
@@ -32,7 +32,7 @@ class TestIngestCommandHandler:
 
         assert len(batches) == 1
         batch = batches[0]
-        assert batch.source == "paste"
+        assert batch.source == IngestionSource.PASTE.value
         assert batch.total_items == 2
         assert batch.status == IngestionStatus.PENDING.value
 

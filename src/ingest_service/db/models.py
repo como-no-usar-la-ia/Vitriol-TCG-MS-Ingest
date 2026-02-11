@@ -70,7 +70,9 @@ _INGESTION_ITEM_STATUS_STR_TO_INT = {
 _INGESTION_ITEM_STATUS_INT_TO_STR = {v: k for k, v in _INGESTION_ITEM_STATUS_STR_TO_INT.items()}
 
 
-def ingestion_status_from_string(value: str) -> int:
+def ingestion_status_from_string(value: str | int) -> int:
+    if isinstance(value, int):
+        return value
     return _INGESTION_STATUS_STR_TO_INT.get(value.lower(), 0)
 
 
@@ -78,7 +80,9 @@ def ingestion_status_to_string(value: int) -> str:
     return _INGESTION_STATUS_INT_TO_STR.get(value, "pending")
 
 
-def ingestion_source_from_string(value: str) -> int:
+def ingestion_source_from_string(value: str | int) -> int:
+    if isinstance(value, int):
+        return value
     return _INGESTION_SOURCE_STR_TO_INT.get(value.lower(), 2)
 
 
@@ -86,7 +90,9 @@ def ingestion_source_to_string(value: int) -> str:
     return _INGESTION_SOURCE_INT_TO_STR.get(value, "import")
 
 
-def ingestion_item_status_from_string(value: str) -> int:
+def ingestion_item_status_from_string(value: str | int) -> int:
+    if isinstance(value, int):
+        return value
     return _INGESTION_ITEM_STATUS_STR_TO_INT.get(value.lower(), 0)
 
 

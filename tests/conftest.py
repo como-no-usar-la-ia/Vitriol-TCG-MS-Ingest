@@ -95,12 +95,8 @@ async def test_engine(test_settings: Settings):
 
     yield engine
 
-    # Drop tables
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.execute(text("DROP TABLE IF EXISTS game CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS tenant CASCADE"))
-
+    # Don't drop tables - schema is managed by SQL migrations
+    # Just dispose the engine connection pool
     await engine.dispose()
 
 
@@ -121,7 +117,6 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
         await session.execute(IngestionItem.__table__.delete())
         await session.execute(Ingestion.__table__.delete())
-        await session.execute(text("DELETE FROM tenant"))
         await session.execute(OutboxEvent.__table__.delete())
         await session.execute(ProcessedEvent.__table__.delete())
         await session.commit()
@@ -352,7 +347,6 @@ async def integration_db_session(test_engine):
 
         await session.execute(IngestionItem.__table__.delete())
         await session.execute(Ingestion.__table__.delete())
-        await session.execute(text("DELETE FROM tenant"))
         await session.execute(OutboxEvent.__table__.delete())
         await session.execute(ProcessedEvent.__table__.delete())
         await session.commit()

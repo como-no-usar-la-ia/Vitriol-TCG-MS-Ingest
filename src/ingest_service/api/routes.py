@@ -181,7 +181,7 @@ async def get_ingestion_status(
             id=item.id,
             raw_text=item.raw_text,
             quantity=item.quantity,
-            status=IngestionItemStatusInt.to_string(item.status),
+            status=ingestion_item_status_to_string(item.status),
             catalog_item_id=item.catalog_item_id,
             metadata=item.item_metadata,
             created_at=item.created_at,
@@ -257,8 +257,8 @@ async def list_ingestions(
     items = [
         IngestStatusResponse(
             batch_id=batch.id,
-            status=batch.status,
-            source=batch.source,
+            status=ingestion_status_to_string(batch.status),
+            source=ingestion_source_to_string(batch.source),
             total_items=batch.total_items,
             resolved_items=batch.resolved_items,
             failed_items=batch.failed_items,
@@ -273,14 +273,14 @@ async def list_ingestions(
     return IngestItemListResponse(items=items, total=total, page=page, limit=limit)
 
 
-@router.get("/{batch_id}/items/{item_id}", response_model=IngestionItemStatus)
+@router.get("/{batch_id}/items/{item_id}", response_model=IngestionItemStatusSchema)
 async def get_ingestion_item(
     batch_id: uuid.UUID,
     item_id: uuid.UUID,
     session: DBSession,
     tenant_id: TenantId,
     user_id: UserId,
-) -> IngestionItemStatus:
+) -> IngestionItemStatusSchema:
     """Get details of a specific ingestion item.
 
     Args:
@@ -315,11 +315,11 @@ async def get_ingestion_item(
     # Find the specific item
     for item in items:
         if item.id == item_id:
-            return IngestionItemStatus(
+            return IngestionItemStatusSchema(
                 id=item.id,
                 raw_text=item.raw_text,
                 quantity=item.quantity,
-                status=item.status,
+                status=ingestion_item_status_to_string(item.status),
                 catalog_item_id=item.catalog_item_id,
                 metadata=item.item_metadata,
                 created_at=item.created_at,
@@ -332,7 +332,7 @@ async def get_ingestion_item(
     )
 
 
-@router.put("/{batch_id}/items/{item_id}", response_model=IngestionItemStatus)
+@router.put("/{batch_id}/items/{item_id}", response_model=IngestionItemStatusSchema)
 async def update_ingestion_item(
     batch_id: uuid.UUID,
     item_id: uuid.UUID,
@@ -341,7 +341,7 @@ async def update_ingestion_item(
     user_id: UserId,
     raw_text: str | None = Body(default=None, description="New raw text"),
     quantity: int | None = Body(default=None, ge=1, le=1000, description="New quantity"),
-) -> IngestionItemStatus:
+) -> IngestionItemStatusSchema:
     """Update an ingestion item.
 
     Args:
@@ -393,11 +393,11 @@ async def update_ingestion_item(
 
             await session.flush()
 
-            return IngestionItemStatus(
+            return IngestionItemStatusSchema(
                 id=item.id,
                 raw_text=item.raw_text,
                 quantity=item.quantity,
-                status=item.status,
+                status=ingestion_item_status_to_string(item.status),
                 catalog_item_id=item.catalog_item_id,
                 metadata=item.item_metadata,
                 created_at=item.created_at,

@@ -232,11 +232,12 @@ class IngestionRepository:
             error_code: Optional error code
             error_message: Optional error message
         """
-        values: dict[str, Any] = {"status": status}
+        status_int = ingestion_status_from_string(status)
+        values: dict[str, Any] = {"status": status_int}
 
-        if status == self.STATUS_PROCESSING:
+        if status_int == self.STATUS_PROCESSING:
             values["started_at"] = datetime.now(timezone.utc)
-        elif status in (self.STATUS_COMPLETED, self.STATUS_FAILED):
+        elif status_int in (self.STATUS_COMPLETED, self.STATUS_FAILED):
             values["completed_at"] = datetime.now(timezone.utc)
 
         if error_code is not None:
@@ -321,7 +322,7 @@ class IngestionRepository:
         if user_id:
             conditions.append(Ingestion.user_id == user_id)
         if status:
-            conditions.append(Ingestion.status == status)
+            conditions.append(Ingestion.status == ingestion_status_from_string(status))
 
         result = await self._session.execute(
             select(Ingestion)
@@ -353,7 +354,7 @@ class IngestionRepository:
         if user_id:
             conditions.append(Ingestion.user_id == user_id)
         if status:
-            conditions.append(Ingestion.status == status)
+            conditions.append(Ingestion.status == ingestion_status_from_string(status))
 
         result = await self._session.execute(
             select(text("COUNT(*)"))
@@ -378,7 +379,7 @@ class IngestionRepository:
             candidates: Optional candidates list
             resolution_reason: Optional resolution reason
         """
-        values: dict[str, Any] = {"status": status}
+        values: dict[str, Any] = {"status": ingestion_item_status_from_string(status)}
 
         if status in ("resolved", "unresolved", "failed"):
             values["resolved_at"] = datetime.now(timezone.utc)

@@ -2,9 +2,10 @@
 
 import uuid
 import pytest
+from sqlalchemy import text
 
 from ingest_service.db.repository import IngestionRepository, IngestionItemInput
-from ingest_service.db.models import IngestionStatus
+from ingest_service.db.models import IngestionStatus, IngestionSource, IngestionItemStatus
 
 
 class TestIngestionRepository:
@@ -33,7 +34,7 @@ class TestIngestionRepository:
         batch = await repo.get_batch(batch_id)
         assert batch is not None
         assert batch.total_items == 2
-        assert batch.source == "paste"
+        assert batch.source == IngestionSource.PASTE.value
         assert batch.status == IngestionStatus.PENDING.value
         assert batch.tenant_id == sample_tenant
         assert batch.user_id == "test-user"
@@ -253,7 +254,18 @@ class TestIngestionRepository:
         batch_items = await repo.get_items(batch_id)
         item_id = batch_items[0].id
 
+        # Create a catalog_item record for FK constraint
         catalog_item_id = uuid.uuid4()
+        game_id = uuid.uuid4()
+        await db_session.execute(text("""
+            INSERT INTO game (id, code, name) VALUES (:gid, :code, :name)
+            ON CONFLICT (id) DO NOTHING
+        """), {"gid": str(game_id), "code": "mtg-test", "name": "MTG Test"})
+        await db_session.execute(text("""
+            INSERT INTO catalog_item (id, game_id, canonical_name, set_code, collector_number)
+            VALUES (:cid, :gid, :name, :set, :num)
+        """), {"cid": str(catalog_item_id), "gid": str(game_id), "name": "Lightning Bolt", "set": "A25", "num": "141"})
+
         await repo.update_item_status(
             item_id,
             "resolved",
@@ -262,6 +274,6 @@ class TestIngestionRepository:
 
         # Refresh item from DB
         updated_items = await repo.get_items(batch_id)
-        assert updated_items[0].status == "resolved"
+        assert updated_items[0].status == IngestionItemStatus.RESOLVED.value
         assert updated_items[0].catalog_item_id == catalog_item_id
         assert updated_items[0].resolved_at is not None

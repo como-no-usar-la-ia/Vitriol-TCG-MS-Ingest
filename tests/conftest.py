@@ -27,7 +27,7 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+asyncpg://__REDACTADO_URL_CON_CREDENCIAL_DE_MICROSERVICES_SEAR__@localhost:5432/mtcg_test"
 )
-TEST_NATS_URL = os.environ.get("TEST_NATS_URL", "__REDACTADO_NATS_USER_PASS__//localhost:4222")
+TEST_NATS_URL = os.environ.get("TEST_NATS_URL", "__REDACTADO_NATS_USER_PASS__//mtcg:__REDACTADO_NATS_PASSWORD__@localhost:4222")
 
 
 @pytest.fixture(scope="session")
@@ -88,6 +88,31 @@ async def test_engine(test_settings: Settings):
                 is_active BOOLEAN DEFAULT true,
                 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                 updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+            )
+        """))
+
+        # Create catalog_item table (needed for FK in ingestion_item.catalog_item_id)
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalog_item (
+                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                game_id UUID NOT NULL REFERENCES game(id),
+                canonical_name VARCHAR(300) NOT NULL,
+                set_code VARCHAR(20) NOT NULL,
+                collector_number VARCHAR(20) NOT NULL,
+                rarity VARCHAR(20),
+                type_line VARCHAR(300),
+                oracle_text TEXT,
+                mana_cost VARCHAR(100),
+                cmc DECIMAL(5,2),
+                attributes JSONB DEFAULT '{}',
+                image_uri TEXT,
+                image_uri_small TEXT,
+                released_at DATE,
+                is_reprint BOOLEAN DEFAULT FALSE,
+                is_digital BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW(),
+                UNIQUE(game_id, set_code, collector_number)
             )
         """))
 
@@ -248,9 +273,9 @@ def patch_settings(mock_settings: Mock):
 # ================================================================================
 
 @pytest.fixture
-def integration_tenant_id() -> str:
-    """Generate a unique integration test tenant ID."""
-    return str(uuid.uuid4())
+def integration_tenant_id(integration_tenant: uuid.UUID) -> str:
+    """Return the fixed integration test tenant ID."""
+    return str(integration_tenant)
 
 
 @pytest.fixture
@@ -263,6 +288,23 @@ def integration_user_id() -> str:
 def integration_batch_id() -> uuid.UUID:
     """Generate a unique integration test batch ID."""
     return uuid.uuid4()
+
+
+@pytest_asyncio.fixture(autouse=True, scope="function")
+async def cleanup_integration_tenant(test_engine):
+    """Clean up integration tenant before each test."""
+    from sqlalchemy import text
+
+    async_session_maker = async_sessionmaker(
+        test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    # Run BEFORE each test - clean up from previous test
+    async with async_session_maker() as session:
+        await session.execute(text("DELETE FROM tenant WHERE code = 'integration-test'"))
+        await session.commit()
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -280,7 +322,7 @@ async def verify_nats():
 async def nats_streams(verify_nats):
     """Ensure NATS streams are created."""
     nc = NATSClient()
-    await nc.connect(servers=["__REDACTADO_NATS_USER_PASS__//localhost:4222"])
+    await nc.connect(servers=["__REDACTADO_NATS_USER_PASS__//mtcg:__REDACTADO_NATS_PASSWORD__@localhost:4222"])
     js = nc.jetstream()
 
     # Create S_EVT stream if not exists
@@ -308,7 +350,7 @@ async def nats_streams(verify_nats):
 async def nats_client(nats_streams):
     """Create NATS client for each test."""
     nc = NATSClient()
-    await nc.connect(servers=["__REDACTADO_NATS_USER_PASS__//localhost:4222"])
+    await nc.connect(servers=["__REDACTADO_NATS_USER_PASS__//mtcg:__REDACTADO_NATS_PASSWORD__@localhost:4222"])
     yield nc
     await nc.close()
 
@@ -317,6 +359,28 @@ async def nats_client(nats_streams):
 async def nats_js(nats_client):
     """Get JetStream context."""
     yield nats_client.jetstream()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def integration_tenant(test_engine):
+    """Create integration test tenant for each test."""
+    tenant_id = uuid.UUID("01234567-89ab-cdef-0123-456789abcdef")
+
+    async_session = async_sessionmaker(
+        test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async with async_session() as session:
+        await session.execute(text("""
+            INSERT INTO tenant (id, code, name)
+            VALUES (:tid, :code, :name)
+            ON CONFLICT (id) DO NOTHING
+        """), {"tid": str(tenant_id), "code": "integration-test", "name": "Integration Test Tenant"})
+        await session.commit()
+
+    yield tenant_id
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -331,24 +395,16 @@ async def integration_db_session(test_engine):
     )
 
     async with async_session() as session:
-        # Create integration test tenant
-        tenant_id = uuid.uuid4()
-        await session.execute(text("""
-            INSERT INTO tenant (id, code, name)
-            VALUES (:tid, :code, :name)
-            ON CONFLICT (id) DO NOTHING
-        """), {"tid": str(tenant_id), "code": "integration-test", "name": "Integration Test Tenant"})
-
         yield session
 
-        # Clean up all data after each test
-        await session.rollback()
+        # Clean up all data after each test (including tenant)
         from ingest_service.db.models import OutboxEvent, ProcessedEvent
 
         await session.execute(IngestionItem.__table__.delete())
         await session.execute(Ingestion.__table__.delete())
         await session.execute(OutboxEvent.__table__.delete())
         await session.execute(ProcessedEvent.__table__.delete())
+        await session.execute(text("DELETE FROM tenant WHERE code = 'integration-test'"))
         await session.commit()
 
 

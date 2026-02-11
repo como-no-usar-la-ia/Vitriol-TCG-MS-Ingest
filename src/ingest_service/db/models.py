@@ -130,9 +130,8 @@ class Ingestion(Base):
     )
 
     # Source information (Integer enum for DB normalization)
-    # Uses source_enum column (smallint), source VARCHAR is deprecated
     source: Mapped[int] = mapped_column(
-        "source_enum",
+        "source",
         Integer,
         nullable=False,
         default=IngestionSource.IMPORT.value,
@@ -149,9 +148,8 @@ class Ingestion(Base):
     )
 
     # Processing status (Integer enum for DB normalization)
-    # Uses status_enum column (smallint), status VARCHAR is deprecated
     status: Mapped[int] = mapped_column(
-        "status_enum",
+        "status",
         Integer,
         nullable=False,
         default=IngestionStatus.PENDING.value,
@@ -260,9 +258,8 @@ class IngestionItem(Base):
     )
 
     # Resolution result (Integer enum for DB normalization)
-    # Uses status_enum column (smallint), status VARCHAR is deprecated
     status: Mapped[int] = mapped_column(
-        "status_enum",
+        "status",
         Integer,
         nullable=False,
         default=IngestionItemStatus.PENDING.value,

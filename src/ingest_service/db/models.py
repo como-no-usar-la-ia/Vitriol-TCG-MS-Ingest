@@ -4,7 +4,7 @@ import datetime
 import uuid
 from enum import IntEnum
 
-from sqlalchemy import DateTime, Integer, String, Text, func, text, UniqueConstraint
+from sqlalchemy import DateTime, Integer, SmallInteger, String, Text, func, text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -129,10 +129,10 @@ class Ingestion(Base):
         nullable=True,
     )
 
-    # Source information (Integer enum for DB normalization)
+    # Source information (SmallInteger enum for DB normalization)
     source: Mapped[int] = mapped_column(
         "source",
-        Integer,
+        SmallInteger,
         nullable=False,
         default=IngestionSource.IMPORT.value,
     )
@@ -147,10 +147,10 @@ class Ingestion(Base):
         nullable=True,
     )
 
-    # Processing status (Integer enum for DB normalization)
+    # Processing status (SmallInteger enum for DB normalization)
     status: Mapped[int] = mapped_column(
         "status",
-        Integer,
+        SmallInteger,
         nullable=False,
         default=IngestionStatus.PENDING.value,
     )
@@ -257,10 +257,10 @@ class IngestionItem(Base):
         default={},
     )
 
-    # Resolution result (Integer enum for DB normalization)
+    # Resolution result (SmallInteger enum for DB normalization)
     status: Mapped[int] = mapped_column(
         "status",
-        Integer,
+        SmallInteger,
         nullable=False,
         default=IngestionItemStatus.PENDING.value,
     )

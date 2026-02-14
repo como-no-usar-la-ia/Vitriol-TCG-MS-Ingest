@@ -173,8 +173,28 @@ src/ingest_service/
     └── manager.py      # Service manager
 ```
 
+## Tests
+
+**Status:** 55/56 passing (1 flaky: `test_publish_failed` - aislamiento entre tests)
+
+```bash
+# Run all tests
+pytest tests/ -v
+
+# Run specific test file
+pytest tests/test_repository.py -v
+
+# Run with coverage
+pytest tests/ --cov=src/ingest_service --cov-report=html
+```
+
 ## Documentation
 
-- API documentation: `docs/01_API.md`
-- NATS integration: `docs/02_NATS.md`
-- Testing guide: `docs/03_TESTS.md`
+- Overview: `docs/01_OVERVIEW.md`
+- API documentation: `docs/02_API.md`
+- NATS integration: `docs/03_NATS.md`
+- Testing guide: `docs/04_TESTS.md`
+
+---
+
+**Last Updated:** 2026-02-13

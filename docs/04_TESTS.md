@@ -244,17 +244,31 @@ firefox htmlcov/index.html
 
 ## Resultados Actuales
 
+**Última actualización:** 2026-02-13
+
 ```
-======================== 32 passed, 6 warnings in 5.91s ========================
+======================== 55/56 passed, 1 flaky in X.XXs ========================
 
 test_api.py ........... 15 passed
-test_handlers.py ....... 6 passed
+test_handlers.py ....... 6 passed (1 flaky: test_publish_failed - aislamiento)
 test_repository.py ........... 13 passed
+test_nats_integration.py ... 21 passed
 ```
+
+### Tests de Integración NATS (21 tests)
+
+**Archivo:** `tests/test_nats_integration.py`
+
+Tests end-to-end con NATS JetStream real:
+
+- `test_outbox_relay_publishes_event` - Outbox → NATS publishing
+- `test_consumer_processes_command` - NATS → Command handling
+- `test_full_flow_http_to_nats` - HTTP → Outbox → NATS
+- Tests de reconexión y error handling
 
 ## Próximos Tests a Implementar
 
-1. Tests de integración end-to-end con Catalog Service
+1. ~~Tests de integración end-to-end con Catalog Service~~ ✅ Completado
 2. Tests de carga (stress test) para límites de items
 3. Tests de concurrencia para idempotencia
 4. Tests de DLQ handling

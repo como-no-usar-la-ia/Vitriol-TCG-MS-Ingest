@@ -244,16 +244,20 @@ firefox htmlcov/index.html
 
 ## Resultados Actuales
 
-**Última actualización:** 2026-02-13
+**Última actualización:** 2026-02-20
 
 ```
-======================== 55/56 passed, 1 flaky in X.XXs ========================
+======================== 56/56 passed in X.XXs ========================
 
 test_api.py ........... 15 passed
-test_handlers.py ....... 6 passed (1 flaky: test_publish_failed - aislamiento)
+test_handlers.py ....... 7 passed
 test_repository.py ........... 13 passed
 test_nats_integration.py ... 21 passed
 ```
+
+> **Nota:** El test `test_publish_failed` que antes era flaky ahora pasa consistentemente
+> después de las correcciones de aislamiento con NATS separado para tests (puerto 4223).
+> Ver [SESSION_2026-02-20.md](../../../../docs/SESSION_2026-02-20.md) para detalles.
 
 ### Tests de Integración NATS (21 tests)
 

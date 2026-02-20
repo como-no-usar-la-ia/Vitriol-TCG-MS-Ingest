@@ -4,15 +4,12 @@ import datetime
 import uuid
 from enum import IntEnum
 
-from sqlalchemy import DateTime, Integer, SmallInteger, String, Text, func, text, UniqueConstraint
+from sqlalchemy import DateTime, Index, Integer, SmallInteger, String, Text, func, text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
-
-class Base(DeclarativeBase):
-    """Base class for all models."""
-
-    pass
+# Import shared models from mtcg_common
+from mtcg_common.db.models import Base, OutboxEvent, ProcessedEvent, OutboxPoison
 
 
 class IngestionStatus(IntEnum):
@@ -109,6 +106,12 @@ class Ingestion(Base):
     """
 
     __tablename__ = "ingestion"
+    __table_args__ = (
+        Index("idx_ingestion_tenant", "tenant_id"),
+        Index("idx_ingestion_user", "tenant_id", "user_id"),
+        Index("idx_ingestion_status", "status"),
+        Index("idx_ingestion_correlation", "correlation_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID,
@@ -118,7 +121,6 @@ class Ingestion(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID,
         nullable=False,
-        index=True,
     )
     user_id: Mapped[str] = mapped_column(
         String(200),
@@ -222,6 +224,11 @@ class IngestionItem(Base):
     """
 
     __tablename__ = "ingestion_item"
+    __table_args__ = (
+        UniqueConstraint("ingestion_id", "item_index", name="uq_ingestion_item"),
+        Index("idx_ingestion_item_ingestion", "ingestion_id"),
+        Index("idx_ingestion_item_status", "status"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID,
@@ -231,7 +238,6 @@ class IngestionItem(Base):
     ingestion_id: Mapped[uuid.UUID] = mapped_column(
         UUID,
         nullable=False,
-        index=True,
     )
     item_index: Mapped[int] = mapped_column(
         Integer,
@@ -291,180 +297,9 @@ class IngestionItem(Base):
         nullable=True,
     )
 
-    # Unique constraint
-    __table_args__ = (
-        UniqueConstraint("ingestion_id", "item_index", name="uq_ingestion_item_index"),
-    )
-
     def __repr__(self) -> str:
         return (
             f"<IngestionItem(id={self.id}, ingestion_id={self.ingestion_id}, "
             f"raw_text={self.raw_text[:20]}..., status={self.status})>"
         )
 
-
-class OutboxEvent(Base):
-    """Outbox pattern for reliable event publishing (UNIFIED)."""
-
-    __tablename__ = "outbox_event_unified"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID,
-        primary_key=True,
-        server_default=text("uuid_generate_v4()"),
-    )
-    service_name: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        default="ingest",
-        index=True,
-    )
-
-    # Event envelope (required fields)
-    event_id: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-        index=True,
-    )
-    event_type: Mapped[str] = mapped_column(
-        String(255),
-        nullable=False,
-        index=True,
-    )
-    schema_version: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=1,
-    )
-    occurred_at: Mapped[datetime.datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-    producer: Mapped[str] = mapped_column(
-        String(255),
-        nullable=False,
-        default="ingest-service",
-    )
-
-    # Partitioning and routing
-    topic: Mapped[str] = mapped_column(
-        String(255),
-        nullable=False,
-    )
-    partition_key: Mapped[str | None] = mapped_column(
-        String(255),
-        nullable=True,
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-        index=True,
-    )
-    user_id: Mapped[str] = mapped_column(
-        String(200),
-        nullable=False,
-        index=True,
-    )
-    correlation_id: Mapped[str | None] = mapped_column(
-        String(100),
-        nullable=True,
-    )
-    idempotency_key: Mapped[str | None] = mapped_column(
-        String(100),
-        nullable=True,
-        index=True,
-    )
-
-    # Event payload
-    payload: Mapped[dict] = mapped_column(
-        JSONB,
-        nullable=False,
-    )
-
-    # Publishing status
-    published: Mapped[bool] = mapped_column(
-        default=False,
-        nullable=False,
-        index=True,
-    )
-    published_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    retry_count: Mapped[int] = mapped_column(
-        default=0,
-        nullable=False,
-    )
-    last_error: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
-    last_attempt_at: Mapped[datetime.datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-
-    created_at: Mapped[datetime.datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-
-    # Unique constraint
-    __table_args__ = (
-        UniqueConstraint("service_name", "event_id", name="uq_outbox_event_unified"),
-    )
-
-    def __repr__(self) -> str:
-        return (
-            f"<OutboxEvent(id={self.id}, service_name={self.service_name}, "
-            f"event_type={self.event_type}, published={self.published})>"
-        )
-
-
-class ProcessedEvent(Base):
-    """Track processed events for idempotency (UNIFIED)."""
-
-    __tablename__ = "processed_event_unified"
-    __table_args__ = (
-        UniqueConstraint(
-            "service_name",
-            "event_id",
-            "consumer_name",
-            name="uq_processed_event_unified",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID,
-        primary_key=True,
-        server_default=text("uuid_generate_v4()"),
-    )
-    service_name: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        default="ingest",
-        index=True,
-    )
-    event_id: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-        index=True,
-    )
-    consumer_name: Mapped[str] = mapped_column(
-        String(255),
-        nullable=False,
-        index=True,
-    )
-    processed_at: Mapped[datetime.datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-
-    def __repr__(self) -> str:
-        return (
-            f"<ProcessedEvent(service_name={self.service_name}, "
-            f"event_id={self.event_id}, consumer_name={self.consumer_name})>"
-        )

@@ -191,7 +191,7 @@ async def get_ingestion_status(
     ]
 
     # Calculate actual stats from items (more reliable than stored counters)
-    # status_enum values: 0=pending, 1=resolved, 2=unresolved, 3=failed
+    # status values: 0=pending, 1=resolved, 2=unresolved, 3=failed
     resolved_count = sum(1 for item in items if item.status == 1)  # RESOLVED
     failed_count = sum(1 for item in items if item.status in [2, 3])  # UNRESOLVED or FAILED
     total_count = len(items)

@@ -175,11 +175,14 @@ src/ingest_service/
 
 ## Tests
 
-**Status:** 55/56 passing (1 flaky: `test_publish_failed` - aislamiento entre tests)
+**Status:** 56/56 passing ✅ (actualizado 2026-02-20 - ver [SESSION_2026-02-20.md](../../../docs/SESSION_2026-02-20.md))
 
 ```bash
 # Run all tests
 pytest tests/ -v
+
+# Run integration tests with isolated NATS
+make test-integration  # from infra/
 
 # Run specific test file
 pytest tests/test_repository.py -v

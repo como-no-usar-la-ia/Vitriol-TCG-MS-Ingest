@@ -61,121 +61,8 @@ async def test_engine(test_settings: Settings):
         poolclass=NullPool,
     )
 
-    # Create tables using SQLAlchemy metadata + raw SQL for cross-service tables
-    # The test database (mtcg_test) is separate from the main DB (mtcg)
-    async with engine.begin() as conn:
-        # Enable required extensions
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\""))
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS \"vector\""))
-
-        # Drop existing cross-service tables to ensure clean schema
-        # (needed because CREATE TABLE IF NOT EXISTS won't update existing tables)
-        await conn.execute(text("DROP TABLE IF EXISTS catalog_embedding CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS catalog_item_external_id CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS catalog_item CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS game_format CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS game CASCADE"))
-        await conn.execute(text("DROP TABLE IF EXISTS tenant CASCADE"))
-
-        # Create cross-service tables via raw SQL (these are not in ingest models)
-        # tenant table (owned by library service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS tenant (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                code VARCHAR(50) NOT NULL UNIQUE,
-                name VARCHAR(200) NOT NULL,
-                is_active BOOLEAN NOT NULL DEFAULT true,
-                settings JSONB DEFAULT '{}',
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """))
-
-        # game table (owned by catalog service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS game (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                code VARCHAR(20) NOT NULL UNIQUE,
-                name VARCHAR(100) NOT NULL,
-                is_active BOOLEAN NOT NULL DEFAULT true,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """))
-
-        # game_format table (owned by catalog service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS game_format (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                game_id UUID NOT NULL REFERENCES game(id),
-                code VARCHAR(50) NOT NULL,
-                name VARCHAR(100) NOT NULL,
-                ruleset_version VARCHAR(20),
-                constraints JSONB DEFAULT '{}',
-                is_active BOOLEAN DEFAULT true,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW(),
-                UNIQUE(game_id, code)
-            )
-        """))
-
-        # catalog_item table (owned by catalog service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS catalog_item (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                game_id UUID NOT NULL,
-                canonical_name VARCHAR(300) NOT NULL,
-                set_code VARCHAR(20) NOT NULL,
-                collector_number VARCHAR(20) NOT NULL,
-                rarity VARCHAR(20),
-                type_line VARCHAR(300),
-                oracle_text TEXT,
-                mana_cost VARCHAR(100),
-                cmc NUMERIC(10,2),
-                attributes JSONB DEFAULT '{}',
-                image_uri TEXT,
-                image_uri_small TEXT,
-                released_at DATE,
-                is_reprint BOOLEAN DEFAULT false,
-                is_digital BOOLEAN DEFAULT false,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW(),
-                UNIQUE(game_id, set_code, collector_number)
-            )
-        """))
-
-        # catalog_item_external_id table (owned by catalog service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS catalog_item_external_id (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                catalog_item_id UUID NOT NULL,
-                source VARCHAR(50) NOT NULL,
-                external_id VARCHAR(200) NOT NULL,
-                external_uri TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                UNIQUE(catalog_item_id, source),
-                UNIQUE(source, external_id)
-            )
-        """))
-
-        # catalog_embedding table (owned by catalog service)
-        await conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS catalog_embedding (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                catalog_item_id UUID NOT NULL UNIQUE,
-                embedding vector(1024),
-                embedding_model VARCHAR(100) NOT NULL,
-                embedding_version INTEGER DEFAULT 1,
-                filters JSONB DEFAULT '{}',
-                doc_text TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                updated_at TIMESTAMPTZ DEFAULT NOW()
-            )
-        """))
-
-        # Create all tables from ingest service's metadata (ingestion, ingestion_item,
-        # outbox_event_unified, processed_event_unified, outbox_poison_unified)
-        await conn.run_sync(Base.metadata.create_all)
+    # Schema is managed by Alembic migrations, not by tests
+    # The test database (mtcg_test) should be synchronized via: make alembic-upgrade-test
 
     yield engine
 
@@ -214,8 +101,8 @@ async def sample_tenant(db_session: AsyncSession) -> uuid.UUID:
     """
     tenant_id = uuid.uuid4()
     await db_session.execute(text("""
-        INSERT INTO tenant (id, code, name)
-        VALUES (:tid, :code, :name)
+        INSERT INTO tenant (id, code, name, is_active)
+        VALUES (:tid, :code, :name, true)
         ON CONFLICT (id) DO NOTHING
     """), {"tid": str(tenant_id), "code": f"test-{tenant_id.hex[:8]}", "name": "Test Tenant"})
 
@@ -433,8 +320,8 @@ async def integration_tenant(test_engine):
 
     async with async_session() as session:
         await session.execute(text("""
-            INSERT INTO tenant (id, code, name)
-            VALUES (:tid, :code, :name)
+            INSERT INTO tenant (id, code, name, is_active)
+            VALUES (:tid, :code, :name, true)
             ON CONFLICT (id) DO NOTHING
         """), {"tid": str(tenant_id), "code": "ingest-integration-test", "name": "Ingest Integration Test Tenant"})
         await session.commit()

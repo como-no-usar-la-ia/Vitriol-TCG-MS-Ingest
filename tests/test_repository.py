@@ -258,12 +258,14 @@ class TestIngestionRepository:
         catalog_item_id = uuid.uuid4()
         game_id = uuid.uuid4()
         await db_session.execute(text("""
-            INSERT INTO game (id, code, name) VALUES (:gid, :code, :name)
+            INSERT INTO game (id, code, name, is_active, created_at, updated_at)
+            VALUES (:gid, :code, :name, true, now(), now())
             ON CONFLICT (id) DO NOTHING
         """), {"gid": str(game_id), "code": "mtg-test", "name": "MTG Test"})
         await db_session.execute(text("""
-            INSERT INTO catalog_item (id, game_id, canonical_name, set_code, collector_number)
-            VALUES (:cid, :gid, :name, :set, :num)
+            INSERT INTO catalog_item (id, game_id, canonical_name, set_code, collector_number,
+                                      attributes, is_reprint, is_digital, created_at, updated_at)
+            VALUES (:cid, :gid, :name, :set, :num, '{}'::jsonb, false, false, now(), now())
         """), {"cid": str(catalog_item_id), "gid": str(game_id), "name": "Lightning Bolt", "set": "A25", "num": "141"})
 
         await repo.update_item_status(

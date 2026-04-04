@@ -2,12 +2,12 @@
 
 import json
 import uuid
+
 import pytest
-from unittest.mock import AsyncMock, Mock, patch
 from sqlalchemy import select
 
-from ingest_service.nats.handlers import IngestCommandHandler, CONSUMER_NAME
-from ingest_service.db.models import IngestionStatus, IngestionSource
+from ingest_service.db.models import IngestionSource, IngestionStatus
+from ingest_service.nats.handlers import CONSUMER_NAME, IngestCommandHandler
 
 
 class TestIngestCommandHandler:
@@ -150,8 +150,9 @@ class TestIngestEventPublishing:
     @pytest.mark.asyncio
     async def test_publish_accepted(self, db_session, sample_tenant):
         """Test publishing accepted event."""
-        from ingest_service.nats.handlers import IngestCommandHandler
         from mtcg_events.types import IngestionSource
+
+        from ingest_service.nats.handlers import IngestCommandHandler
 
         handler = IngestCommandHandler(db_session)
 
@@ -189,8 +190,9 @@ class TestIngestEventPublishing:
     @pytest.mark.asyncio
     async def test_publish_failed(self, db_session, sample_tenant):
         """Test publishing failed event."""
-        from ingest_service.nats.handlers import IngestCommandHandler
         from mtcg_events.types import IngestionSource
+
+        from ingest_service.nats.handlers import IngestCommandHandler
 
         handler = IngestCommandHandler(db_session)
 
@@ -210,8 +212,9 @@ class TestIngestEventPublishing:
         await db_session.commit()
 
         # Check outbox
-        from ingest_service.db.models import OutboxEvent
         from sqlalchemy import select
+
+        from ingest_service.db.models import OutboxEvent
 
         result = await db_session.execute(
             select(OutboxEvent).where(
@@ -228,7 +231,6 @@ class TestIngestEventPublishing:
         assert event.published is False
 
         # Check payload - payload is the entire event envelope as JSON
-        import json
         envelope = json.loads(event.payload) if isinstance(event.payload, str) else event.payload
         payload = envelope.get("payload", {})
         assert payload["batch_id"] == str(batch_id)

@@ -1,11 +1,12 @@
 """Tests for IngestionRepository."""
 
 import uuid
+
 import pytest
 from sqlalchemy import text
 
-from ingest_service.db.repository import IngestionRepository, IngestionItemInput
-from ingest_service.db.models import IngestionStatus, IngestionSource, IngestionItemStatus
+from ingest_service.db.models import IngestionItemStatus, IngestionSource, IngestionStatus
+from ingest_service.db.repository import IngestionItemInput, IngestionRepository
 
 
 class TestIngestionRepository:

@@ -6,21 +6,19 @@ import uuid
 from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 from nats.aio.client import Client as NATSClient
-from nats.js import JetStreamContext
-from sqlalchemy.pool import NullPool
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
-from ingest_service.config import Settings, get_settings
+from ingest_service.config import Settings
+from ingest_service.db.models import Ingestion, IngestionItem
 from ingest_service.main import app
-from ingest_service.db.models import Base, Ingestion, IngestionItem
-
 
 # Test database URL
 TEST_DATABASE_URL = os.environ.get(
@@ -49,6 +47,10 @@ def test_settings() -> Settings:
         api_port=8003,
         log_level="WARNING",  # Reduce noise in tests
         max_items_per_batch=100,  # Lower for tests
+        outbox_relay_interval_seconds=0.1,  # Más rápido para tests
+        outbox_relay_batch_size=10,
+        consumer_fetch_size=5,
+        consumer_timeout_ms=100,
     )
 
 
@@ -133,16 +135,6 @@ async def http_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, N
 
 
 @pytest.fixture
-def mock_nats() -> Mock:
-    """Create mock NATS client."""
-    mock = Mock()
-    mock.js = Mock()
-    mock.jetstream = Mock(return_value=mock.js)
-    mock.is_connected = True
-    return mock
-
-
-@pytest.fixture
 def sample_ingest_submit_command(sample_tenant: uuid.UUID) -> dict[str, Any]:
     """Sample ingest submit command data.
 
@@ -182,35 +174,15 @@ def sample_ingest_submit_command(sample_tenant: uuid.UUID) -> dict[str, Any]:
     }
 
 
-@pytest.fixture
-def mock_settings(test_settings: Settings) -> Mock:
-    """Mock settings for tests."""
-    mock = Mock(spec=Settings)
-    mock.database_url = test_settings.database_url
-    mock.nats_url = test_settings.nats_url
-    mock.nats_client_id = test_settings.nats_client_id
-    mock.api_host = test_settings.api_host
-    mock.api_port = test_settings.api_port
-    mock.log_level = test_settings.log_level
-    mock.outbox_relay_interval_seconds = 0.1  # Faster for tests
-    mock.outbox_relay_batch_size = 10
-    mock.consumer_fetch_size = 5
-    mock.consumer_timeout_ms = 100
-    mock.max_items_per_batch = 100
-    mock.default_tenant_id = test_settings.default_tenant_id
-    mock.api_max_page_size = 100  # Default page size limit
-    mock.outbox_max_retry_count = 5  # Default retry count
-    mock.nats_reconnect_wait_seconds = 2  # NATS reconnect delay
-    return mock
 
 
-# Patch settings globally
+# Patch settings globalmente
 @pytest.fixture(autouse=True)
-def patch_settings(mock_settings: Mock):
-    """Patch settings for all tests."""
-    with patch("ingest_service.config.get_settings", return_value=mock_settings), \
-         patch("ingest_service.api.routes.get_settings", return_value=mock_settings), \
-         patch("ingest_service.nats.handlers.get_settings", return_value=mock_settings):
+def patch_settings(test_settings: Settings):
+    """Patch settings para todos los tests con Settings real (no Mock)."""
+    with patch("ingest_service.config.get_settings", return_value=test_settings), \
+         patch("ingest_service.api.routes.get_settings", return_value=test_settings), \
+         patch("ingest_service.nats.handlers.get_settings", return_value=test_settings):
         yield
 
 
@@ -236,9 +208,9 @@ def integration_batch_id() -> uuid.UUID:
     return uuid.uuid4()
 
 
-@pytest_asyncio.fixture(autouse=True, scope="function")
+@pytest_asyncio.fixture(scope="function")
 async def cleanup_integration_tenant(test_engine):
-    """Clean up integration tenant before each test."""
+    """Limpiar tenant de integración antes de cada test de integración."""
     from sqlalchemy import text
 
     async_session_maker = async_sessionmaker(
@@ -247,7 +219,7 @@ async def cleanup_integration_tenant(test_engine):
         expire_on_commit=False,
     )
 
-    # Run BEFORE each test - clean up from previous test
+    # Limpiar residuo de test anterior
     async with async_session_maker() as session:
         await session.execute(text("DELETE FROM tenant WHERE code = 'ingest-integration-test'"))
         await session.commit()
@@ -274,19 +246,19 @@ async def nats_streams(verify_nats):
     # Create S_EVT stream if not exists
     try:
         await js.add_stream(name="S_EVT", subjects=["evt.>"], retention="limits")
-    except Exception:
+    except Exception:  # noqa: S110
         pass
 
     # Create S_CMD stream if not exists
     try:
         await js.add_stream(name="S_CMD", subjects=["cmd.>"], retention="work")
-    except Exception:
+    except Exception:  # noqa: S110
         pass
 
     # Create S_DLQ stream if not exists
     try:
         await js.add_stream(name="S_DLQ", subjects=["dlq.>"], retention="limits")
-    except Exception:
+    except Exception:  # noqa: S110
         pass
 
     await nc.close()
@@ -308,7 +280,7 @@ async def nats_js(nats_client):
 
 
 @pytest_asyncio.fixture(scope="function")
-async def integration_tenant(test_engine):
+async def integration_tenant(cleanup_integration_tenant, test_engine):
     """Create integration test tenant for each test."""
     tenant_id = uuid.UUID("01234567-89ab-cdef-0123-456789abcdef")
 
@@ -332,7 +304,6 @@ async def integration_tenant(test_engine):
 @pytest_asyncio.fixture(scope="function")
 async def integration_db_session(test_engine):
     """Create database session for integration tests."""
-    from mtcg_common_tests import purge_stream
 
     async_session = async_sessionmaker(
         test_engine,
@@ -366,5 +337,5 @@ async def clean_streams(nats_js, integration_tenant_id):
         await purge_stream(nats_js, "S_EVT")
         await purge_stream(nats_js, "S_CMD")
         await purge_stream(nats_js, "S_DLQ")
-    except Exception:
+    except Exception:  # noqa: S110
         pass

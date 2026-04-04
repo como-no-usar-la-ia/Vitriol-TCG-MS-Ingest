@@ -11,30 +11,23 @@ Run with:
     pytest tests/integration/test_nats_real.py -v -m integration
 """
 
-import asyncio
 import json
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
 
 import pytest
-import pytest_asyncio
-from nats.aio.client import Client as NATSClient
-from nats.js import JetStreamContext
-from sqlalchemy import text
-
-from ingest_service.nats.publisher import IngestOutboxRelay
-from ingest_service.nats.handlers import IngestCommandHandler
-from ingest_service.db.outbox import OutboxRepository
-from ingest_service.db.repository import IngestionRepository
-
+from mtcg_common_tests import (
+    get_stream_message_count,
+)
 from mtcg_events.envelope import CommandEnvelope
 from mtcg_events.events.ingest import IngestAcceptedEvent
 from mtcg_events.types import IngestionSource
-from mtcg_common_tests import (
-    get_stream_message_count,
-    purge_stream,
-)
+from nats.js import JetStreamContext
+from sqlalchemy import text
+
+from ingest_service.db.outbox import OutboxRepository
+from ingest_service.db.repository import IngestionRepository
+from ingest_service.nats.handlers import IngestCommandHandler
 
 # Mark all tests in this module as integration tests
 pytestmark = pytest.mark.integration
@@ -329,9 +322,8 @@ class TestHandlerProcessing:
         await handler.handle_submit(command)
         await integration_db_session.commit()
 
-        # Get the batch_id from first call
+        # Preparar repo para validar idempotencia después
         repo = IngestionRepository(integration_db_session)
-        first_batch_id = batch_id
 
         # Try to process same idempotency key again
         command2 = CommandEnvelope(

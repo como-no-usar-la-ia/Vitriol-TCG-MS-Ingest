@@ -9,6 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ingest_service.config import get_settings
 from ingest_service.database import get_session
 
+settings = get_settings()
+
+
+async def validate_internal_token(
+    x_internal_token: Annotated[
+        str | None, Header(alias="X-Internal-Token", description="Internal API token")
+    ] = None,
+) -> None:
+    """Validar que el request provenga del BFF (internal token)."""
+    if not settings.internal_api_secret:
+        return  # Dev mode: sin validación
+    if x_internal_token != settings.internal_api_secret:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid internal token",
+        )
+
 
 async def get_db_session() -> AsyncSession:
     """Get database session for dependency injection.
@@ -24,6 +41,7 @@ async def get_tenant_id(
     x_tenant_id: Annotated[
         str | None, Header(alias="X-Tenant-ID", description="Tenant ID")
     ] = None,
+    _internal: None = Depends(validate_internal_token),
 ) -> uuid.UUID:
     """Get and validate tenant ID from headers.
 

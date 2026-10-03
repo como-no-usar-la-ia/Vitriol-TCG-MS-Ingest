@@ -4,12 +4,21 @@ import datetime
 import uuid
 from enum import IntEnum
 
-from sqlalchemy import DateTime, Index, Integer, SmallInteger, String, Text, func, text, UniqueConstraint
+# Import shared models from mtcg_common
+from mtcg_common.db.models import Base
+from sqlalchemy import (
+    DateTime,
+    Index,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
-
-# Import shared models from mtcg_common
-from mtcg_common.db.models import Base, OutboxEvent, ProcessedEvent, OutboxPoison
 
 
 class IngestionStatus(IntEnum):

@@ -2,8 +2,9 @@
 
 import logging
 
-from ingest_service.nats.client import NatsService
 from mtcg_nats_common import NatsServiceManager as BaseNatsServiceManager
+
+from ingest_service.nats.client import NatsService
 
 logger = logging.getLogger(__name__)
 

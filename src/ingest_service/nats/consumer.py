@@ -1,12 +1,10 @@
 """NATS consumer for Ingest Service commands."""
 
-import asyncio
-import logging
 import json
+import logging
 
 from mtcg_events.envelope import CommandEnvelope
 from mtcg_nats_common import BaseConsumer
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingest_service.config import get_settings
 from ingest_service.database import get_db_context

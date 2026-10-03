@@ -2,32 +2,38 @@
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, HTTPException, status
 from sqlalchemy import delete
 
-from ingest_service.api.dependencies import DBSession, CorrelationId, TenantId, UserId, IdempotencyKey
+from ingest_service.api.dependencies import (
+    CorrelationId,
+    DBSession,
+    IdempotencyKey,
+    TenantId,
+    UserId,
+)
 from ingest_service.api.schemas import (
     HealthResponse,
+    IngestItemListResponse,
     IngestRequest,
     IngestResponse,
     IngestStatusResponse,
-    IngestItemListResponse,
+)
+from ingest_service.api.schemas import (
     IngestionItemStatus as IngestionItemStatusSchema,
 )
 from ingest_service.config import get_settings
-from ingest_service.db.outbox import OutboxRepository
-from ingest_service.db.repository import IngestionRepository, IngestionItemInput
 from ingest_service.db.models import (
-    IngestionItemStatus,
-    IngestionStatus,
-    IngestionSource,
     IngestionItem,
+    IngestionStatus,
     ingestion_item_status_to_string,
     ingestion_source_to_string,
     ingestion_status_to_string,
 )
+from ingest_service.db.outbox import OutboxRepository
+from ingest_service.db.repository import IngestionItemInput, IngestionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +119,7 @@ async def submit_ingestion(
 
     event = IngestAcceptedEvent.create(
         event_id=uuid.uuid4(),
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         tenant_id=str(tenant_id),
         user_id=user_id,
         correlation_id=correlation_id,
@@ -451,7 +457,6 @@ async def delete_ingestion_item(
         )
 
     # Delete the item
-    from sqlalchemy import delete
 
     await session.execute(
         delete(IngestionItem).where(

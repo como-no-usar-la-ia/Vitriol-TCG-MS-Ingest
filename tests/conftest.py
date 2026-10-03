@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from mtcg_common.db.models import Base
 from nats.aio.client import Client as NATSClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -73,6 +74,25 @@ async def test_engine(test_settings: Settings):
     await engine.dispose()
 
 
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def setup_schema(test_settings: Settings):
+    """Crea el schema una vez por sesión si falta.
+
+    El job test de CI crea mtcg_test vacía (sin migraciones Alembic); los
+    ambientes con migraciones aplicadas son no-op (checkfirst). Mismo patrón
+    que auth/search/social."""
+    engine = create_async_engine(
+        test_settings.database_url,
+        echo=False,
+        poolclass=NullPool,
+    )
+    async with engine.begin() as conn:
+        await conn.execute(text('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"'))
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
 @pytest_asyncio.fixture()
 async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
     """Create database session for tests."""
@@ -102,9 +122,11 @@ async def sample_tenant(db_session: AsyncSession) -> uuid.UUID:
     Returns the tenant UUID.
     """
     tenant_id = uuid.uuid4()
+    # settings/created_at/updated_at son NOT NULL sin server_default en el modelo:
+    # el INSERT raw debe proveerlos para las DB creadas con create_all (CI)
     await db_session.execute(text("""
-        INSERT INTO tenant (id, code, name, is_active)
-        VALUES (:tid, :code, :name, true)
+        INSERT INTO tenant (id, code, name, is_active, settings, created_at, updated_at)
+        VALUES (:tid, :code, :name, true, '{}', now(), now())
         ON CONFLICT (id) DO NOTHING
     """), {"tid": str(tenant_id), "code": f"test-{tenant_id.hex[:8]}", "name": "Test Tenant"})
 
@@ -292,8 +314,8 @@ async def integration_tenant(cleanup_integration_tenant, test_engine):
 
     async with async_session() as session:
         await session.execute(text("""
-            INSERT INTO tenant (id, code, name, is_active)
-            VALUES (:tid, :code, :name, true)
+            INSERT INTO tenant (id, code, name, is_active, settings, created_at, updated_at)
+            VALUES (:tid, :code, :name, true, '{}', now(), now())
             ON CONFLICT (id) DO NOTHING
         """), {"tid": str(tenant_id), "code": "ingest-integration-test", "name": "Ingest Integration Test Tenant"})
         await session.commit()

@@ -5,7 +5,8 @@ import uuid
 from enum import IntEnum
 
 # Import shared models from mtcg_common
-from mtcg_common.db.models import Base
+# Re-exports: conftest y tests los importan desde este módulo (contrato del paquete)
+from mtcg_common.db.models import Base, OutboxEvent, ProcessedEvent  # noqa: F401
 from sqlalchemy import (
     DateTime,
     Index,

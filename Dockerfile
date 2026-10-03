@@ -12,22 +12,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy shared packages source
-COPY ${PKGS}/mtcg-common/src/mtcg_common /app/mtcg_common/
-COPY ${PKGS}/events/src/mtcg_events /app/mtcg_events/
-COPY ${PKGS}/mtcg-nats-common/src/mtcg_nats_common /app/mtcg_nats_common/
+# Copy shared packages (full repos: pip resolves deps from each pyproject.toml)
+COPY ${PKGS}/mtcg-common /app/packages/mtcg-common/
+COPY ${PKGS}/events /app/packages/events/
+COPY ${PKGS}/mtcg-nats-common /app/packages/mtcg-nats-common/
 
-# Copy service source
-COPY ${SVC}/src/ingest_service /app/ingest_service/
+# Copy service source + pyproject.toml (fuente única de verdad para deps)
+COPY ${SVC}/pyproject.toml ${SVC}/README.md /app/
+COPY ${SVC}/src /app/src/
 
-# Copy pyproject.toml for dependencies
-COPY ${SVC}/pyproject.toml /tmp/pyproject.toml
+# Instalar desde pyproject.toml — sin lista manual de pip (lección VIT-63:
+# la lista divergente omitía extras críticos como uvicorn[standard])
+RUN pip install --no-cache-dir \
+    /app/packages/mtcg-common \
+    /app/packages/events \
+    /app/packages/mtcg-nats-common \
+    && pip install --no-cache-dir -e .
 
-# Install external dependencies only
-RUN pip install --no-cache-dir fastapi uvicorn sqlalchemy asyncpg nats-py pydantic pydantic-settings click httpx python-multipart prometheus-client structlog
-
-# Set PYTHONPATH
-ENV PYTHONPATH=/app
+# Set PYTHONPATH (mismo patrón que ocr)
+ENV PYTHONPATH=/app/src
 
 # Create non-root user
 RUN useradd -m -u 1000 ingest && \
@@ -35,8 +38,8 @@ RUN useradd -m -u 1000 ingest && \
 
 USER ingest
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+# Health check (start-period generoso: el lifespan espera a PostgreSQL con retry)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"
 
 # Default command

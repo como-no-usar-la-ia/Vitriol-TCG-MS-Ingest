@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from mtcg_common.db.models import Base
 from nats.aio.client import Client as NATSClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -70,6 +71,25 @@ async def test_engine(test_settings: Settings):
 
     # Don't drop tables - schema is managed by SQL migrations
     # Just dispose the engine connection pool
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture(scope="session", autouse=True)
+async def setup_schema(test_settings: Settings):
+    """Crea el schema una vez por sesión si falta.
+
+    El job test de CI crea mtcg_test vacía (sin migraciones Alembic); los
+    ambientes con migraciones aplicadas son no-op (checkfirst). Mismo patrón
+    que auth/search/social."""
+    engine = create_async_engine(
+        test_settings.database_url,
+        echo=False,
+        poolclass=NullPool,
+    )
+    async with engine.begin() as conn:
+        await conn.execute(text('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"'))
+        await conn.run_sync(Base.metadata.create_all)
+    yield
     await engine.dispose()
 
 

@@ -122,9 +122,11 @@ async def sample_tenant(db_session: AsyncSession) -> uuid.UUID:
     Returns the tenant UUID.
     """
     tenant_id = uuid.uuid4()
+    # settings/created_at/updated_at son NOT NULL sin server_default en el modelo:
+    # el INSERT raw debe proveerlos para las DB creadas con create_all (CI)
     await db_session.execute(text("""
-        INSERT INTO tenant (id, code, name, is_active)
-        VALUES (:tid, :code, :name, true)
+        INSERT INTO tenant (id, code, name, is_active, settings, created_at, updated_at)
+        VALUES (:tid, :code, :name, true, '{}', now(), now())
         ON CONFLICT (id) DO NOTHING
     """), {"tid": str(tenant_id), "code": f"test-{tenant_id.hex[:8]}", "name": "Test Tenant"})
 
@@ -312,8 +314,8 @@ async def integration_tenant(cleanup_integration_tenant, test_engine):
 
     async with async_session() as session:
         await session.execute(text("""
-            INSERT INTO tenant (id, code, name, is_active)
-            VALUES (:tid, :code, :name, true)
+            INSERT INTO tenant (id, code, name, is_active, settings, created_at, updated_at)
+            VALUES (:tid, :code, :name, true, '{}', now(), now())
             ON CONFLICT (id) DO NOTHING
         """), {"tid": str(tenant_id), "code": "ingest-integration-test", "name": "Ingest Integration Test Tenant"})
         await session.commit()

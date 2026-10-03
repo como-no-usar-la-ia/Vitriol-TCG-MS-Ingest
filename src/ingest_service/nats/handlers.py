@@ -1,20 +1,17 @@
 """Event handlers for Ingest Service."""
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
 
 from mtcg_events.envelope import CommandEnvelope
-from mtcg_events.commands.ingest import IngestSubmitCommand, IngestItemPayload
 from mtcg_events.events.ingest import IngestAcceptedEvent, IngestFailedEvent
 from mtcg_events.types import IngestionSource
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingest_service.config import get_settings
-from ingest_service.db.outbox import OutboxRepository
-from ingest_service.db.repository import IngestionRepository, IngestionItemInput
-from ingest_service.db.outbox import IngestProcessedEventRepository
+from ingest_service.db.outbox import IngestProcessedEventRepository, OutboxRepository
+from ingest_service.db.repository import IngestionItemInput, IngestionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +56,12 @@ class IngestCommandHandler:
         # Extract command data
         batch_id_str = envelope.payload.get("batch_id")
         source_str = envelope.payload.get("source")
-        tcg = envelope.payload.get("tcg")
         items_data = envelope.payload.get("items", [])
 
         try:
-            # Parse batch_id
-            batch_id = uuid.UUID(batch_id_str) if batch_id_str else uuid.uuid4()
+            # Validar formato del batch_id si viene (el batch real lo genera el repository)
+            if batch_id_str:
+                uuid.UUID(batch_id_str)
 
             # Validate source
             try:

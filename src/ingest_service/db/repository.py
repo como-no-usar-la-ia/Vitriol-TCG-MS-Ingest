@@ -3,7 +3,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, desc, select, text, update
@@ -12,17 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ingest_service.db.models import (
     Ingestion,
     IngestionItem,
-    IngestionStatus,
     IngestionItemStatus,
     IngestionSource,
-)
-from ingest_service.db.models import (
+    IngestionStatus,
     ingestion_item_status_from_string,
-    ingestion_item_status_to_string,
     ingestion_source_from_string,
-    ingestion_source_to_string,
     ingestion_status_from_string,
-    ingestion_status_to_string,
 )
 
 logger = logging.getLogger(__name__)
@@ -236,9 +231,9 @@ class IngestionRepository:
         values: dict[str, Any] = {"status": status_int}
 
         if status_int == self.STATUS_PROCESSING:
-            values["started_at"] = datetime.now(timezone.utc)
+            values["started_at"] = datetime.now(UTC)
         elif status_int in (self.STATUS_COMPLETED, self.STATUS_FAILED):
-            values["completed_at"] = datetime.now(timezone.utc)
+            values["completed_at"] = datetime.now(UTC)
 
         if error_code is not None:
             values["error_code"] = error_code
@@ -382,7 +377,7 @@ class IngestionRepository:
         values: dict[str, Any] = {"status": ingestion_item_status_from_string(status)}
 
         if status in ("resolved", "unresolved", "failed"):
-            values["resolved_at"] = datetime.now(timezone.utc)
+            values["resolved_at"] = datetime.now(UTC)
 
         if catalog_item_id is not None:
             values["catalog_item_id"] = catalog_item_id

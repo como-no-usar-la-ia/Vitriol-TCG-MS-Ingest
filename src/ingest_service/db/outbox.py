@@ -1,13 +1,8 @@
 """Outbox repository for reliable event publishing (uses mtcg-nats-common)."""
 
 import logging
-import uuid
-from dataclasses import dataclass
-from datetime import datetime
 
-from mtcg_events.envelope import EventEnvelope
 from mtcg_nats_common import BaseOutboxRepository, ProcessedEventRepository
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)

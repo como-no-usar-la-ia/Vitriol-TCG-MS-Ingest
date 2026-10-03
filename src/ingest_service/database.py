@@ -1,8 +1,8 @@
 """Database connection and session management for Ingest Service."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -87,7 +87,8 @@ async def close_db() -> None:
         _session_factory = None
 
 
-async def wait_for_db(timeout: float | None = None, interval: float | None = None) -> None:
+# noqa: ASYNC109 — timeout/interval son parámetros del loop de retry, no de una única await
+async def wait_for_db(timeout: float | None = None, interval: float | None = None) -> None:  # noqa: ASYNC109
     """Wait for database to be ready.
 
     Args:

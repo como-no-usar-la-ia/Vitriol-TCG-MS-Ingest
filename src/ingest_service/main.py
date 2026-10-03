@@ -4,25 +4,25 @@ import asyncio
 import signal
 import sys
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import click
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
-from ingest_service.api.routes import router, health_router
-from ingest_service.config import get_settings
-from ingest_service.database import close_db, wait_for_db
-from ingest_service.nats import NatsServiceManager
-from ingest_service.nats.consumer import IngestCommandConsumer
-from ingest_service.nats.publisher import IngestOutboxRelay
 from mtcg_common.logging import configure_logging, get_logger
 from mtcg_common.metrics import (
     PrometheusASGIMiddleware,
     init_metrics,
     metrics_endpoint,
 )
+
+from ingest_service.api.routes import health_router, router
+from ingest_service.config import get_settings
+from ingest_service.database import close_db, wait_for_db
+from ingest_service.nats import NatsServiceManager
+from ingest_service.nats.consumer import IngestCommandConsumer
+from ingest_service.nats.publisher import IngestOutboxRelay
 
 settings = get_settings()
 
@@ -93,7 +93,7 @@ async def health_check():
         "status": "healthy",
         "service": "ingest-service",
         "version": "0.1.0",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }
 
 
@@ -112,7 +112,7 @@ def cli() -> None:
 
 
 @cli.command()
-@click.option("--host", default="0.0.0.0", help="Host to bind to")
+@click.option("--host", default="0.0.0.0", help="Host to bind to")  # noqa: S104 — bind all interfaces __REDACTADO_AUTH__ dentro del contenedor
 @click.option("--port", default=8003, help="Port to bind to")
 def serve(host: str, port: int) -> None:
     """Start the HTTP API server."""
@@ -174,8 +174,7 @@ def outbox_relay(max_reconnect: int | None) -> None:
 
     async def run_relay() -> None:
         """Run relay with shutdown handling."""
-        from ingest_service.nats import get_nats_service, close_nats_service
-        from ingest_service.nats.publisher import IngestOutboxRelay
+        from ingest_service.nats import close_nats_service, get_nats_service
 
         # Initialize NATS
         nats_service = await get_nats_service()

@@ -23,6 +23,7 @@ from mtcg_common.metrics import (
     init_metrics,
     metrics_endpoint,
 )
+from mtcg_common.security.url_redaction import redact_url
 
 settings = get_settings()
 
@@ -206,8 +207,8 @@ def outbox_relay(max_reconnect: int | None) -> None:
 def health() -> None:
     """Check service health (__REDACTADO_PASSWORDS__ check)."""
     click.echo("Ingest Service v0.1.0")
-    click.echo(f"Database: {settings.database_url}")
-    click.echo(f"NATS: {settings.nats_url}")
+    click.echo(f"Database: {redact_url(settings.database_url)}")
+    click.echo(f"NATS: {redact_url(settings.nats_url)}")
     click.echo("Status: OK")
 
 
